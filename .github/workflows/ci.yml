@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  secrets:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  validate:
+    name: Validate & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate manifest.json
+        run: jq empty manifest.json
+
+      - name: Validate wrangler.jsonc (comment-tolerant)
+        run: |
+          node -e '
+            const s = require("fs").readFileSync("wrangler.jsonc", "utf8")
+              .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+            JSON.parse(s);
+          '
+
+      - name: Syntax check JS modules & service worker
+        run: |
+          for f in js/*.js service-worker.js; do
+            node --check "$f"
+          done
+
+      - name: Verify service-worker ASSETS exist
+        run: |
+          node -e '
+            const fs = require("fs");
+            const sw = fs.readFileSync("service-worker.js", "utf8");
+            const match = sw.match(/const\s+ASSETS\s*=\s*\[([\s\S]*?)\];/);
+            if (!match) { console.error("ASSETS array not found"); process.exit(1); }
+            const items = [...match[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+            const seen = new Set();
+            let bad = 0;
+            for (const p of items) {
+              if (seen.has(p)) { console.error("Duplicate asset:", p); bad++; }
+              seen.add(p);
+              const disk = p === "./" ? "index.html" : p.replace(/^\.\//, "");
+              if (!fs.existsSync(disk)) { console.error("Missing asset:", p); bad++; }
+            }
+            if (bad > 0) process.exit(1);
+            console.log(`Verified ${items.length} unique precached assets.`);
+          '
+
+      - name: Run unit tests
+        run: node --test tests/core.test.mjs
+
+      - name: Cache guard (app asset change requires CACHE_NAME bump)
+        if: github.event_name == 'pull_request'
+        run: |
+          base="origin/${{ github.base_ref }}"
+          changed=$(git diff --name-only "$base...HEAD" | grep -E '^(index\.html|manifest\.json|css/|js/|assets/|icons/)' || true)
+          if [ -n "$changed" ]; then
+            if ! git diff "$base...HEAD" -- service-worker.js | grep -Eq '^[+-].*CACHE_NAME'; then
+              echo "::error::App files changed but CACHE_NAME in service-worker.js was not bumped"
+              exit 1
+            fi
+          fi
