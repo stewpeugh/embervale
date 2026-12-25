@@ -6,6 +6,9 @@
   <title>Embervale: Shattered Realms</title>
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#14111E">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
@@ -15,6 +18,7 @@
 
   <!-- Title Overlay -->
   <section id="titleOverlay">
+    <button id="btnTitleFullscreen" type="button" class="hud-icon-btn title-fs-btn hidden" aria-label="Toggle Fullscreen" title="Fullscreen">⛶</button>
     <div class="title-emblem">
       <h1>EMBERVALE</h1>
       <div class="subtitle">Shattered Realms</div>
@@ -28,7 +32,7 @@
       <button id="btnScoreboard" type="button" class="btn">Scoreboard</button>
       <button id="btnSettings" type="button" class="btn">Settings</button>
     </div>
-    <div class="title-foot">Landscape Mobile-First HD-2D · Offline PWA · WASD + Click Aim / Space / E</div>
+    <div class="title-foot">v4 · Landscape Mobile-First HD-2D · Offline PWA · WASD + Click Aim / Space / E</div>
   </section>
 
   <!-- Compact Top HUD -->
@@ -48,6 +52,7 @@
         <div id="hudScore">0</div>
         <div id="hudTime">0:00</div>
       </div>
+      <button id="btnFullscreen" type="button" class="hud-icon-btn hidden" aria-label="Toggle Fullscreen" title="Fullscreen">⛶</button>
       <button id="btnMute" type="button" class="hud-icon-btn" aria-label="Toggle Mute">🔊</button>
       <button id="btnPause" type="button" class="hud-icon-btn" aria-label="Pause">⏸</button>
     </div>
