@@ -64,6 +64,8 @@ export class GameEngine {
     this.bolts = [];
     this.frostPatches = [];
     this.decoys = [];
+    this.debris = [];
+    this.dustRings = [];
     this.particles = [];
     this.popups = [];
 
@@ -209,6 +211,8 @@ export class GameEngine {
     this.bolts = [];
     this.frostPatches = [];
     this.decoys = [];
+    this.debris = [];
+    this.dustRings = [];
     this.particles = [];
     this.popups = [];
     this.waveIdx = 0;
@@ -531,8 +535,11 @@ export class GameEngine {
         score: this.liveScore,
         combo: this.comboMultiplier,
         renderMode: this.post.mode,
+        spritesLoaded: this.atlas.loadedCount,
+        totalSprites: this.atlas.totalSprites,
         ownedRelics: this.ownedRelics.slice(),
       }),
+      waitForSprites: () => this.atlas.ready,
       loadStage: (stageId) => {
         this.mode = "practice";
         this.mutator = null;

@@ -29,6 +29,49 @@ function facingFromAngle(ang) {
   return s < 0 ? "up" : "down";
 }
 
+function createRibbon(x, y, count = 6) {
+  return Array.from({ length: count }, (_, i) => ({ x: x - i * 2.5, y: y - 10 + i * 0.8 }));
+}
+
+function updateRibbon(nodes, anchorX, anchorY, dragX, dragY, segLen, time, phase) {
+  if (!nodes || nodes.length === 0) return;
+  nodes[0].x = anchorX;
+  nodes[0].y = anchorY;
+  for (let i = 1; i < nodes.length; i++) {
+    const n = nodes[i];
+    const p = nodes[i - 1];
+    n.x += dragX * 0.015 + Math.sin(time * 5.2 + i * 0.9 + phase) * 0.24;
+    n.y += dragY * 0.015 + 0.32;
+    const dx = n.x - p.x;
+    const dy = n.y - p.y;
+    const d = Math.hypot(dx, dy) || 0.001;
+    n.x = p.x + (dx / d) * segLen;
+    n.y = p.y + (dy / d) * segLen;
+  }
+}
+
+export function spawnDebris(world, x, y, count, color, speed = 85, emissive = false) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = speed * (0.4 + Math.random() * 0.8);
+    world.debris.push({
+      x,
+      y,
+      z: 3 + Math.random() * 8,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      vz: 45 + Math.random() * 65,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 14,
+      size: 2.2 + Math.random() * 2.2,
+      color,
+      emissive,
+      life: 0.9 + Math.random() * 0.5,
+      maxLife: 1.4,
+    });
+  }
+}
+
 export function createPlayer(spawn, stats) {
   return {
     x: spawn.x,
@@ -69,6 +112,10 @@ export function createPlayer(spawn, stats) {
     moving: false,
     ghosts: [],
     pendingAttack: false,
+    squashX: 1,
+    squashY: 1,
+    tilt: 0,
+    capeNodes: createRibbon(spawn.x, spawn.y, 6),
   };
 }
 
@@ -114,6 +161,9 @@ export function spawnEnemy(spec, stats) {
     patternIdx: 0,
     anim: Math.random() * 10,
     facingLeft: false,
+    squashX: 1,
+    squashY: 1,
+    scarfNodes: spec.type === "ronin" ? createRibbon(spec.x, spec.y, 5) : null,
   };
 }
 
@@ -218,6 +268,7 @@ function triggerCrystalExplosion(world, crystal) {
   world.hitStop = Math.max(world.hitStop, 0.055);
   world.shockwaves.push({ x: crystal.x, y: crystal.y, r: 8, maxR: 78, color: "#5EF0FF", life: 0.34, maxLife: 0.34 });
   spawnParticles(world, crystal.x, crystal.y - 4, 20, "#66F5FF", 130, true, 2.5);
+  if (world.debris) spawnDebris(world, crystal.x, crystal.y - 4, 10, "#6BF4FF", 115, true);
   addPopup(world, crystal.x, crystal.y - 20, "SHATTER!", "#7CEEFF", 1.15);
 
   for (const e of world.enemies) {
@@ -255,6 +306,8 @@ function damagePlayer(world, amount, srcX, srcY) {
   p.hp = Math.max(0, p.hp - amount);
   p.iframes = PLAYER_BASE.hurtIframes;
   p.hurtFlash = 0.22;
+  p.squashX = 1.24;
+  p.squashY = 0.78;
   world.hitsTakenStage += 1;
   world.comboHits = 0;
   world.comboMultiplier = 1.0;
@@ -313,6 +366,11 @@ export function tryStartDash(world, inputX, inputY) {
   }
   p.aimAngle = Math.atan2(p.dashDy, p.dashDx);
   p.facing = facingFromAngle(p.aimAngle);
+  p.squashX = 1.28;
+  p.squashY = 0.76;
+  if (world.dustRings) {
+    world.dustRings.push({ x: p.x, y: p.y + 1, r: 4, maxR: 18, life: 0.26, maxLife: 0.26, color: "rgba(240,232,210,0.58)" });
+  }
   world.audio.playDash();
 
   // Check Perfect Dodge window against nearby late-stage enemy telegraphs or projectiles
@@ -374,6 +432,9 @@ export function startPlayerAttack(world, charged = false) {
   p.facing = facingFromAngle(p.atkAngle);
   p.atkHitIds = new Set();
   p.pendingAttack = false;
+  p.squashX = charged ? 1.24 : 1.16;
+  p.squashY = charged ? 0.80 : 0.88;
+  p.tilt = Math.cos(p.atkAngle) >= 0 ? 0.14 : -0.14;
 
   const range = charged ? cfg.range * world.stats.chargeRangeMult : cfg.range;
   p.vx += Math.cos(p.atkAngle) * cfg.lunge;
@@ -385,9 +446,10 @@ export function startPlayerAttack(world, charged = false) {
     angle: p.atkAngle,
     arc: cfg.arcRad,
     radius: range,
-    life: cfg.duration * 0.9,
-    maxLife: cfg.duration * 0.9,
+    life: cfg.duration * 0.96,
+    maxLife: cfg.duration * 0.96,
     charged,
+    reverse: p.comboStep === 1,
     color: charged ? "#FFE066" : p.comboStep === 2 ? "#FF8A5B" : "#7CF3FF",
     step: p.comboStep,
   });
@@ -611,6 +673,7 @@ export function stepCombat(world, dt, input) {
         if (Math.hypot(u.x - p.x, u.y - p.y) <= range + 10) {
           u.hp = 0;
           spawnParticles(world, u.x, u.y - 4, 8, "#D49B6A", 80, false, 2);
+          if (world.debris) spawnDebris(world, u.x, u.y - 4, 7, "#B56A45", 90, false);
           world.liveScore += 35;
           world.baseKillScore += 35;
           if (Math.random() < 0.28 && p.hp < p.maxHp) {
@@ -645,6 +708,14 @@ export function stepCombat(world, dt, input) {
   p.x = resolved.x;
   p.y = resolved.y;
 
+  // Player squash/stretch spring-back + Verlet crimson cape cloth physics
+  p.squashX += (1 - p.squashX) * Math.min(1, dt * 14);
+  p.squashY += (1 - p.squashY) * Math.min(1, dt * 14);
+  p.tilt += (0 - p.tilt) * Math.min(1, dt * 12);
+  const capeAnchorX = p.x + (p.facing === "left" ? 3 : p.facing === "right" ? -3 : 0);
+  const capeAnchorY = p.y - 18;
+  updateRibbon(p.capeNodes, capeAnchorX, capeAnchorY, -p.vx * 0.9, -p.vy * 0.65, 3.3, world.time, 0);
+
   // Player magma safety (gentle bump + 1 dmg if not dashing)
   if (getTileAt(level, p.x, p.y) === TILE_TYPE.MAGMA && p.dashTimer <= 0) {
     damagePlayer(world, 1, p.x, p.y + 8);
@@ -660,6 +731,7 @@ export function stepCombat(world, dt, input) {
       p.burstCharge = 100;
       world.audio.playChest();
       spawnParticles(world, level.secretChest.x, level.secretChest.y - 8, 20, "#FFD966", 110, true, 2.4);
+      if (world.debris) spawnDebris(world, level.secretChest.x, level.secretChest.y - 8, 8, "#FFE066", 95, true);
       addPopup(world, level.secretChest.x, level.secretChest.y - 24, "SECRET! +500", "#FFE066", 1.15);
     }
   }
@@ -739,12 +811,14 @@ export function stepCombat(world, dt, input) {
         activeConduits = level.conduits.filter((c) => c.alive).length;
         addPopup(world, e.x, e.y - 38, "PHASE II · CONDUITS!", "#82F0FF", 1.25);
         world.shockwaves.push({ x: e.x, y: e.y, r: 8, maxR: 130, color: "#82F0FF", life: 0.45, maxLife: 0.45 });
+        if (world.debris) spawnDebris(world, e.x, e.y - 20, 14, "#7CEEFF", 130, true);
         world.audio.playBurst();
       } else if (e.phase === 2 && ratio <= 0.34) {
         e.phase = 3;
         e.shielded = false;
         addPopup(world, e.x, e.y - 38, "PHASE III · SUPERNOVA!", "#FF9BF5", 1.3);
         world.shockwaves.push({ x: e.x, y: e.y, r: 8, maxR: 145, color: "#FF9BF5", life: 0.5, maxLife: 0.5 });
+        if (world.debris) spawnDebris(world, e.x, e.y - 20, 18, "#FF9BF5", 145, true);
         world.audio.playBurst();
       }
       if (e.phase === 2) {
@@ -791,6 +865,8 @@ export function stepCombat(world, dt, input) {
       if (e.stateTimer <= 0) {
         e.state = "attack";
         e.stateTimer = e.atkTime;
+        e.squashX = 1.18;
+        e.squashY = 0.84;
         if (e.shape === "line" && e.dashSpeed > 0) {
           e.vx = Math.cos(e.atkAngle) * e.dashSpeed;
           e.vy = Math.sin(e.atkAngle) * e.dashSpeed;
@@ -850,6 +926,9 @@ export function stepCombat(world, dt, input) {
           } else {
             // Nova shockwave slam
             world.shockwaves.push({ x: e.x, y: e.y, r: 10, maxR: e.atkR, color: "#FF6E88", life: 0.35, maxLife: 0.35 });
+            if (world.dustRings) {
+              world.dustRings.push({ x: e.x, y: e.y + 4, r: 10, maxR: e.atkR * 0.72, life: 0.34, maxLife: 0.34, color: "rgba(255,140,160,0.48)" });
+            }
             if (Math.hypot(p.x - e.x, p.y - e.y) <= e.atkR + p.radius) {
               damagePlayer(world, e.dmg, e.x, e.y);
             }
@@ -884,6 +963,9 @@ export function stepCombat(world, dt, input) {
         e.stateTimer = e.recover;
         if (e.shape === "ring") {
           world.shockwaves.push({ x: e.x, y: e.y, r: 8, maxR: e.atkR, color: "#FF785A", life: 0.3, maxLife: 0.3 });
+          if (world.dustRings) {
+            world.dustRings.push({ x: e.x, y: e.y + 4, r: 10, maxR: e.atkR * 0.85, life: 0.36, maxLife: 0.36, color: "rgba(225,212,185,0.52)" });
+          }
         }
       }
     } else if (e.state === "recover") {
@@ -899,6 +981,15 @@ export function stepCombat(world, dt, input) {
     const rE = resolveCircleTileCollision(level, e.x + e.vx * dt, e.y + e.vy * dt, e.radius);
     e.x = rE.x;
     e.y = rE.y;
+
+    // Enemy squash/stretch & Ronin Verlet violet scarf
+    const targetSX = e.state === "telegraph" ? 1.14 : 1.0;
+    const targetSY = e.state === "telegraph" ? 0.86 : 1.0;
+    e.squashX += (targetSX - e.squashX) * Math.min(1, dt * 10);
+    e.squashY += (targetSY - e.squashY) * Math.min(1, dt * 10);
+    if (e.scarfNodes) {
+      updateRibbon(e.scarfNodes, e.x + (e.facingLeft ? 4 : -4), e.y - 20, -e.vx * 1.1 + (e.facingLeft ? 28 : -28), -e.vy * 0.6, 3.6, world.time, e.anim);
+    }
   }
 
   // Projectiles
@@ -952,6 +1043,32 @@ export function stepCombat(world, dt, input) {
     s.r = s.maxR * (0.15 + 0.85 * Math.pow(t, 0.55));
     return s.life > 0;
   });
+  if (world.dustRings) {
+    world.dustRings = world.dustRings.filter((dr) => {
+      dr.life -= dt;
+      const t = 1 - Math.max(0, dr.life / dr.maxLife);
+      dr.r = dr.maxR * (0.2 + 0.8 * Math.pow(t, 0.5));
+      return dr.life > 0;
+    });
+  }
+  if (world.debris) {
+    world.debris = world.debris.filter((db) => {
+      db.life -= dt;
+      db.x += db.vx * dt;
+      db.y += db.vy * dt;
+      db.z += db.vz * dt;
+      db.vz -= 280 * dt;
+      if (db.z <= 0) {
+        db.z = 0;
+        db.vz = Math.abs(db.vz) * 0.42;
+        db.vx *= 0.62;
+        db.vy *= 0.62;
+        db.vrot *= 0.55;
+      }
+      db.rot += db.vrot * dt;
+      return db.life > 0;
+    });
+  }
   world.bolts = world.bolts.filter((b) => ((b.life -= dt) > 0));
   world.particles = world.particles.filter((pt) => {
     pt.life -= dt;

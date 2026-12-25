@@ -66,10 +66,10 @@ void main() {
     base = mix(base, blur, clamp(dof * 0.78, 0.0, 0.78));
   }
 
-  // Multi-tap additive emissive bloom (inner tight + outer soft halo)
-  vec3 bloom = texture(uEmissive, uv).rgb * 0.42;
-  vec2 b1 = uTexel * 2.2;
-  vec2 b2 = uTexel * 5.2;
+  // Multi-tap additive emissive bloom (inner tight + outer soft halo, tuned for 960x540)
+  vec3 bloom = texture(uEmissive, uv).rgb * 0.36;
+  vec2 b1 = uTexel * 3.8;
+  vec2 b2 = uTexel * 9.0;
   bloom += (
     texture(uEmissive, uv + vec2(b1.x, 0.0)).rgb +
     texture(uEmissive, uv - vec2(b1.x, 0.0)).rgb +
@@ -94,10 +94,16 @@ void main() {
   vec3 color = base + bloom * uBloomStrength;
   color *= uGradeTint;
 
-  // Subtle soft filmic lift & vignette
-  color = color / (color + vec3(0.88)) * 1.48;
-  vec2 vig = (uv - 0.5) * vec2(1.15, 1.32);
-  float v = 1.0 - smoothstep(0.45, 0.96, length(vig));
+  // Subtle warm-highlight / cool-shadow split toning
+  float lum = dot(color, vec3(0.299, 0.587, 0.114));
+  color += mix(vec3(-0.018, -0.008, 0.026), vec3(0.026, 0.014, -0.012), smoothstep(0.18, 0.82, lum));
+
+  // ACES Filmic Tone Mapping (preserves vivid gold/emerald/cyan saturation & rich darks)
+  vec3 x = max(vec3(0.0), color * 0.96);
+  color = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+
+  vec2 vig = (uv - 0.5) * vec2(1.12, 1.30);
+  float v = 1.0 - smoothstep(0.46, 0.98, length(vig));
   color *= mix(0.68, 1.0, v);
 
   outColor = vec4(clamp(color, 0.0, 1.0), 1.0);

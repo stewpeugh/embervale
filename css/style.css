@@ -153,27 +153,29 @@ html, body {
 .heart.full { color: var(--crimson); filter: drop-shadow(0 0 4px rgba(255, 94, 115, 0.65)); }
 .ward-pip { color: #78FFA8; margin-left: 3px; font-size: 14px; }
 .meter {
-  width: 132px;
-  height: 5px;
-  background: rgba(12, 10, 22, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  width: 136px;
+  height: 6px;
+  background: linear-gradient(180deg, rgba(8, 6, 16, 0.92), rgba(22, 18, 36, 0.85));
+  border: 1px solid rgba(244, 201, 107, 0.36);
   border-radius: 999px;
   overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
-.meter.burst { width: 110px; height: 4px; }
-#hudStaminaFill { height: 100%; background: linear-gradient(90deg, #52D6A0, #FFE066); width: 100%; }
-#hudBurstFill { height: 100%; background: linear-gradient(90deg, #6CEEFF, #C48AFF); width: 100%; }
+.meter.burst { width: 112px; height: 5px; }
+#hudStaminaFill { height: 100%; background: linear-gradient(90deg, #42C994, #FFE066); width: 100%; box-shadow: 0 0 8px rgba(100, 230, 170, 0.45); }
+#hudBurstFill { height: 100%; background: linear-gradient(90deg, #5CE8FF, #C48AFF); width: 100%; box-shadow: 0 0 8px rgba(110, 225, 255, 0.5); }
 
 .hud-center {
   text-align: center;
-  background: rgba(16, 13, 28, 0.56);
-  border: 1px solid rgba(244, 201, 107, 0.28);
+  background: linear-gradient(180deg, rgba(24, 20, 44, 0.82), rgba(14, 11, 26, 0.78));
+  border: 1px solid rgba(244, 201, 107, 0.44);
   border-radius: 10px;
-  padding: 3px 12px;
-  backdrop-filter: blur(4px);
+  padding: 4px 14px;
+  backdrop-filter: blur(5px);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 175, 0.2), 0 4px 12px rgba(0, 0, 0, 0.45);
 }
-#hudStageName { font-size: 11px; font-weight: 800; color: var(--gold); letter-spacing: 0.08em; text-transform: uppercase; }
-#hudWave { font-size: 10px; color: var(--muted); font-weight: 700; }
+#hudStageName { font-size: 11px; font-weight: 900; color: var(--gold); letter-spacing: 0.1em; text-transform: uppercase; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
+#hudWave { font-size: 10px; color: rgba(247, 241, 227, 0.82); font-weight: 700; }
 
 .hud-right {
   display: flex;
@@ -181,9 +183,9 @@ html, body {
   justify-content: flex-end;
   gap: 8px;
 }
-.score-box { text-align: right; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9); }
+.score-box { text-align: right; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92); }
 #hudScore { font-size: 15px; font-weight: 900; color: #FFE8A6; line-height: 1.05; }
-#hudTime { font-size: 10px; font-weight: 700; color: var(--muted); }
+#hudTime { font-size: 10px; font-weight: 700; color: rgba(247, 241, 227, 0.76); }
 .combo-pill {
   font-size: 10px;
   font-weight: 900;
@@ -191,18 +193,19 @@ html, body {
   background: linear-gradient(90deg, #7CEEFF, #FFE066);
   border-radius: 999px;
   padding: 2px 8px;
-  box-shadow: 0 0 12px rgba(124, 238, 255, 0.65);
+  box-shadow: 0 0 14px rgba(124, 238, 255, 0.72);
 }
 .hud-icon-btn {
   pointer-events: auto;
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid var(--gold-dim);
-  background: rgba(20, 17, 34, 0.78);
+  border: 1px solid rgba(244, 201, 107, 0.45);
+  background: linear-gradient(180deg, rgba(30, 24, 52, 0.86), rgba(16, 13, 28, 0.88));
   color: var(--paper);
   font-size: 14px;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 175, 0.16), 0 3px 8px rgba(0, 0, 0, 0.42);
 }
 
 #bossBar {
@@ -210,23 +213,24 @@ html, body {
   top: calc(var(--safe-t) + 42px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(360px, 60vw);
+  width: min(370px, 60vw);
   z-index: 15;
   text-align: center;
   pointer-events: none;
   font-family: system-ui, sans-serif;
 }
-#bossName { font-size: 11px; font-weight: 800; color: #FFD8A6; text-shadow: 0 2px 6px #000; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 2px; }
+#bossName { font-size: 11px; font-weight: 900; color: #FFE3B0; text-shadow: 0 2px 6px #000, 0 0 10px rgba(255, 140, 80, 0.45); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 3px; }
 .boss-track {
-  height: 8px;
-  background: rgba(16, 12, 26, 0.88);
-  border: 1.5px solid rgba(255, 198, 108, 0.68);
+  height: 9px;
+  background: linear-gradient(180deg, rgba(10, 8, 18, 0.94), rgba(24, 18, 38, 0.9));
+  border: 1.5px solid rgba(244, 201, 107, 0.78);
   border-radius: 999px;
   overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(255, 110, 90, 0.35);
 }
-#bossFill { height: 100%; background: linear-gradient(90deg, #FF3B5C, #FFAE42); transition: width 0.08s; }
+#bossFill { height: 100%; background: linear-gradient(90deg, #E82D56, #FF7F3F, #FFD366); transition: width 0.08s; }
 
-/* ---------- Mobile Touch Controls (Floating Joystick + 3-Button Arc) ---------- */
+/* ---------- Mobile Touch Controls (Floating Joystick + Sculpted 3-Button Arc) ---------- */
 #touchLayer { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
 #joystickZone {
   position: fixed;
@@ -243,8 +247,8 @@ html, body {
   height: 96px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: rgba(244, 201, 107, 0.09);
-  border: 2px solid rgba(244, 201, 107, 0.34);
+  background: radial-gradient(circle, rgba(244, 201, 107, 0.12), rgba(20, 16, 34, 0.18));
+  border: 2px solid rgba(244, 201, 107, 0.4);
   opacity: 0;
   transition: opacity 0.14s;
   pointer-events: none;
@@ -258,8 +262,9 @@ html, body {
   height: 40px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(circle at 35% 35%, rgba(255, 240, 195, 0.72), rgba(244, 201, 107, 0.35));
-  border: 2px solid rgba(255, 232, 166, 0.75);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 240, 195, 0.8), rgba(212, 162, 68, 0.42));
+  border: 2px solid rgba(255, 232, 166, 0.82);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
 }
 
 #actionArc {
@@ -273,36 +278,36 @@ html, body {
 .act-btn {
   position: absolute;
   border-radius: 50%;
-  border: 2px solid rgba(244, 201, 107, 0.58);
-  background: rgba(24, 20, 42, 0.62);
+  border: 2px solid rgba(244, 201, 107, 0.72);
+  background: radial-gradient(circle at 35% 28%, rgba(56, 46, 88, 0.82), rgba(18, 14, 34, 0.84));
   color: var(--paper);
   font-family: system-ui, sans-serif;
   font-weight: 900;
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
   touch-action: none;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(5px);
+  box-shadow: inset 0 1px 0 rgba(255, 238, 185, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.45), 0 5px 14px rgba(0, 0, 0, 0.52);
 }
-.act-btn.pressed { transform: scale(0.92); background: rgba(244, 201, 107, 0.35); }
-#btnAttack { right: 4px; bottom: 4px; width: 76px; height: 76px; font-size: 20px; border-color: rgba(255, 224, 130, 0.8); }
+.act-btn.pressed { transform: scale(0.92); background: radial-gradient(circle at 35% 28%, rgba(244, 201, 107, 0.58), rgba(132, 86, 30, 0.72)); }
+#btnAttack { right: 4px; bottom: 4px; width: 76px; height: 76px; font-size: 22px; border-color: rgba(255, 224, 130, 0.9); color: #FFE8A6; }
 #atkChargeRing {
   position: absolute;
-  inset: -4px;
+  inset: -5px;
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
 }
-#btnDash { right: 92px; bottom: 6px; width: 58px; height: 58px; font-size: 11px; border-color: rgba(124, 238, 255, 0.65); }
-#btnBurst { right: 16px; bottom: 90px; width: 52px; height: 52px; font-size: 11px; border-color: rgba(196, 138, 255, 0.45); opacity: 0.62; }
-#btnBurst.ready { opacity: 1; border-color: #8CF0FF; box-shadow: 0 0 18px rgba(108, 238, 255, 0.72); }
+#btnDash { right: 92px; bottom: 6px; width: 58px; height: 58px; font-size: 11px; border-color: rgba(124, 238, 255, 0.78); color: #DDFBFF; }
+#btnBurst { right: 16px; bottom: 90px; width: 52px; height: 52px; font-size: 11px; border-color: rgba(196, 138, 255, 0.5); opacity: 0.62; }
+#btnBurst.ready { opacity: 1; border-color: #8CF0FF; color: #FFFFFF; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 0 18px rgba(108, 238, 255, 0.8), 0 5px 12px rgba(0, 0, 0, 0.5); }
 
 /* ---------- Modal Overlays (compact for 390px landscape phones!) ---------- */
 .modal-overlay {
