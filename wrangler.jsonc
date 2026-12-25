@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "embervale",
+  "compatibility_date": "2026-12-24",
+  "assets": {
+    "directory": "."
+  },
+  // Required by `wrangler preview` (Workers Builds non-production branch builds); can stay empty.
+  "previews": {}
+}

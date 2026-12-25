@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Embervale: Shattered Realms</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#14111E">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="gameCanvas" aria-label="Embervale HD-2D Game Canvas"></canvas>
+
+  <!-- Title Overlay -->
+  <section id="titleOverlay">
+    <div class="title-emblem">
+      <h1>EMBERVALE</h1>
+      <div class="subtitle">Shattered Realms</div>
+    </div>
+    <div id="dailyBadge" class="daily-badge">Daily Seed</div>
+    <div class="title-actions">
+      <button id="btnPlayCampaign" type="button" class="btn primary">Play Campaign</button>
+      <button id="btnPlayDaily" type="button" class="btn daily">Daily Run</button>
+      <button id="btnStageSelect" type="button" class="btn">Realms &amp; Endless</button>
+      <button id="btnScoreboard" type="button" class="btn">Scoreboard</button>
+      <button id="btnSettings" type="button" class="btn">Settings</button>
+    </div>
+    <div class="title-foot">Landscape Mobile-First HD-2D · Offline PWA · WASD + Click / Space / E</div>
+  </section>
+
+  <!-- Compact Top HUD -->
+  <header id="hud" class="hidden">
+    <div class="hud-left">
+      <div id="hudHearts" class="hearts-row"></div>
+      <div class="meter"><div id="hudStaminaFill"></div></div>
+      <div class="meter burst"><div id="hudBurstFill"></div></div>
+    </div>
+    <div class="hud-center">
+      <div id="hudStageName">Moss Ruins</div>
+      <div id="hudWave">W1/3</div>
+    </div>
+    <div class="hud-right">
+      <div id="hudCombo" class="combo-pill hidden">2 HIT · 1.2×</div>
+      <div class="score-box">
+        <div id="hudScore">0</div>
+        <div id="hudTime">0:00</div>
+      </div>
+      <button id="btnMute" type="button" class="hud-icon-btn" aria-label="Toggle Mute">🔊</button>
+      <button id="btnPause" type="button" class="hud-icon-btn" aria-label="Pause">⏸</button>
+    </div>
+  </header>
+
+  <div id="bossBar" class="hidden">
+    <div id="bossName">Boss</div>
+    <div class="boss-track"><div id="bossFill"></div></div>
+  </div>
+
+  <!-- Mobile Floating Joystick + 3-Button Arc -->
+  <div id="touchLayer" class="hidden">
+    <div id="joystickZone">
+      <div id="joystickBase"><div id="joystickKnob"></div></div>
+    </div>
+    <div id="actionArc">
+      <button id="btnBurst" type="button" class="act-btn" aria-label="Relic Burst">NOVA</button>
+      <button id="btnDash" type="button" class="act-btn" aria-label="Dash">DASH</button>
+      <button id="btnAttack" type="button" class="act-btn" aria-label="Attack">
+        <span id="atkChargeRing"></span>
+        ⚔
+      </button>
+    </div>
+  </div>
+
+  <!-- Pause Overlay -->
+  <div id="pauseOverlay" class="modal-overlay hidden">
+    <div class="modal-panel narrow">
+      <div class="modal-head"><h2>Paused</h2></div>
+      <div class="muted">Attack: Hold for Whirlwind · Dash into enemy glows for Perfect Dodge Slow-Mo!</div>
+      <div class="modal-actions">
+        <button id="btnResume" type="button" class="btn primary">Resume</button>
+        <button id="btnRestartStage" type="button" class="btn">Restart Realm</button>
+        <button id="btnQuitTitle" type="button" class="btn">Title</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Relic Draft Overlay -->
+  <div id="relicOverlay" class="modal-overlay hidden">
+    <div class="modal-panel">
+      <div class="modal-head"><h2>Choose a Relic</h2><span class="muted">Build your run synergy</span></div>
+      <div id="relicCards" class="relic-grid"></div>
+      <div class="owned-strip"><span class="muted">Equipped:</span><span id="ownedRelicStrip"></span></div>
+    </div>
+  </div>
+
+  <!-- Stage Clear Overlay -->
+  <div id="stageClearOverlay" class="modal-overlay hidden">
+    <div class="modal-panel narrow">
+      <div class="modal-head"><h2>Realm Cleared</h2><span id="scStage" class="muted"></span></div>
+      <div class="rank-row">
+        <div id="scGrade" class="grade-stamp" data-grade="S">S</div>
+      </div>
+      <div id="scBreakdown" class="breakdown"></div>
+      <div class="modal-actions">
+        <button id="btnNextRealm" type="button" class="btn primary">Choose Relic →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run Over / Summary Overlay -->
+  <div id="runOverOverlay" class="modal-overlay hidden">
+    <div class="modal-panel narrow">
+      <div class="modal-head"><h2 id="roTitle">Run Complete</h2></div>
+      <div class="rank-row">
+        <div id="roGrade" class="grade-stamp" data-grade="A">A</div>
+        <div>
+          <div style="font-size:24px;font-weight:900;color:#FFE8A6" id="roScore">0</div>
+          <div class="muted" id="roStats"></div>
+        </div>
+      </div>
+      <div id="roSubmitRow" class="submit-row">
+        <input id="roTagInput" type="text" maxlength="10" placeholder="INITIALS" aria-label="Player initials">
+        <button id="btnSubmitScore" type="button" class="btn primary">Save Score</button>
+      </div>
+      <div id="roSavedMsg" style="text-align:center;color:#78FFA8;font-size:12px;font-weight:700;"></div>
+      <div class="modal-actions">
+        <button id="btnViewBoardAfterRun" type="button" class="btn">Scoreboard</button>
+        <button id="btnTitleAfterRun" type="button" class="btn">Title</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage Select Overlay -->
+  <div id="stageSelectOverlay" class="modal-overlay hidden">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h2>Realms &amp; Endless</h2>
+        <button type="button" class="btn" data-close>Close</button>
+      </div>
+      <div id="stageSelectGrid" class="stage-grid"></div>
+    </div>
+  </div>
+
+  <!-- Scoreboard / Mastery / Codex Overlay -->
+  <div id="scoreboardOverlay" class="modal-overlay hidden">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h2>Hall of Embers</h2>
+        <button type="button" class="btn" data-close>Close</button>
+      </div>
+      <div class="sb-tabs">
+        <button type="button" class="sb-tab active" data-tab="campaign">Campaign</button>
+        <button type="button" class="sb-tab" data-tab="daily">Daily Seed</button>
+        <button type="button" class="sb-tab" data-tab="mastery">Realm Mastery</button>
+        <button type="button" class="sb-tab" data-tab="codex">Relic Codex</button>
+      </div>
+      <div id="sbBody"></div>
+    </div>
+  </div>
+
+  <!-- Settings Overlay -->
+  <div id="settingsOverlay" class="modal-overlay hidden">
+    <div class="modal-panel narrow">
+      <div class="modal-head">
+        <h2>Settings</h2>
+        <button type="button" class="btn" data-close>Close</button>
+      </div>
+      <div class="settings-list">
+        <label class="setting-row"><span>HD-2D Tilt-Shift DoF</span><input id="optTiltShift" type="checkbox" checked></label>
+        <label class="setting-row"><span>Screen Shake</span><input id="optShake" type="checkbox" checked></label>
+        <label class="setting-row">
+          <span>Touch Controls</span>
+          <select id="optTouch">
+            <option value="auto">Auto</option>
+            <option value="always">Always On</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label class="setting-row"><span>Music Volume</span><input id="optMusic" type="range" min="0" max="100" value="45"></label>
+        <label class="setting-row"><span>SFX Volume</span><input id="optSfx" type="range" min="0" max="100" value="72"></label>
+      </div>
+      <div class="muted" style="text-align:center;">Offline local scoreboard (Phase 1) · Ready for Cloudflare D1 sync</div>
+    </div>
+  </div>
+
+  <!-- Portrait Rotate Hint -->
+  <div id="rotateBanner" class="hidden">
+    <div style="font-size:44px;">📱↻</div>
+    <h2>Rotate to Landscape</h2>
+    <p>Embervale is crafted for two-thumb landscape HD-2D combat.</p>
+    <button id="btnPlayPortrait" type="button" class="btn primary">Play Anyway</button>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

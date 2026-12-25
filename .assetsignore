@@ -1,0 +1,11 @@
+README.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+wrangler.jsonc
+.git
+.github
+.gitignore
+.assetsignore
+tests
+scripts
