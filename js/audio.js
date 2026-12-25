@@ -186,6 +186,35 @@ export class AudioEngine {
     });
   }
 
+  playBowShot(step = 0, charged = false) {
+    if (charged) {
+      this._noise(0.18, 2800, 0.34);
+      this._tone(this.sfxGain, "triangle", 760, 1680, 0.16, 0.26);
+      this._tone(this.sfxGain, "sine", 1320, 480, 0.22, 0.2);
+      return;
+    }
+    const base = [680, 760, 920][step] || 700;
+    this._noise(0.08, 2400 + step * 300, 0.2);
+    this._tone(this.sfxGain, "triangle", base, 260, 0.085, 0.18);
+  }
+
+  playFireCast(step = 0, charged = false) {
+    if (charged) {
+      this._noise(0.24, 540, 0.38);
+      this._tone(this.sfxGain, "sawtooth", 210, 480, 0.22, 0.24);
+      this._tone(this.sfxGain, "triangle", 320, 120, 0.26, 0.22);
+      return;
+    }
+    const base = [290, 330, 240][step] || 290;
+    this._noise(0.13, 780 + step * 120, 0.24);
+    this._tone(this.sfxGain, "sawtooth", base, base * 0.55, 0.12, 0.16);
+  }
+
+  playFireSplash() {
+    this._noise(0.2, 420, 0.3);
+    this._tone(this.sfxGain, "sawtooth", 150, 48, 0.18, 0.22);
+  }
+
   stop() {
     if (this.beatTimer) {
       clearInterval(this.beatTimer);

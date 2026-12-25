@@ -1,4 +1,4 @@
-const CACHE_NAME = "embervale-v2";
+const CACHE_NAME = "embervale-v3";
 const ASSETS = [
   "./",
   "./manifest.json",
@@ -7,6 +7,12 @@ const ASSETS = [
   "./assets/sprites/hero-front.webp",
   "./assets/sprites/hero-back.webp",
   "./assets/sprites/hero-slash.webp",
+  "./assets/sprites/archer-front.webp",
+  "./assets/sprites/archer-back.webp",
+  "./assets/sprites/archer-attack.webp",
+  "./assets/sprites/mage-front.webp",
+  "./assets/sprites/mage-back.webp",
+  "./assets/sprites/mage-attack.webp",
   "./assets/sprites/enemy-sentinel.webp",
   "./assets/sprites/enemy-lancer.webp",
   "./assets/sprites/enemy-ronin.webp",

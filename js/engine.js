@@ -1,6 +1,6 @@
 // Fixed-timestep simulation loop, stage/wave orchestration, camera, and QA bridge.
 
-import { FIXED_DT, MAX_FRAME_DT, PLAYER_BASE, STAGE_ORDER, VIEW_H, VIEW_W, WORLD_H, WORLD_W } from "./constants.js";
+import { FIXED_DT, MAX_FRAME_DT, PLAYER_BASE, STAGE_ORDER, VIEW_H, VIEW_W, WORLD_H, WORLD_W, getHeroClass } from "./constants.js";
 import { AudioEngine } from "./audio.js";
 import {
   createPlayer,
@@ -53,7 +53,8 @@ export class GameEngine {
     this.waveIdx = 0;
     this.waveDelay = 0;
 
-    this.stats = computeBuildStats([], null);
+    this.selectedHero = "vanguard";
+    this.stats = computeBuildStats([], null, this.selectedHero);
     this.level = buildLevel("ruins");
     this.player = createPlayer(this.level.playerSpawn, this.stats);
 
@@ -101,14 +102,32 @@ export class GameEngine {
 
   async _initSettings() {
     this.settings = await this.scores.getSettings();
+    this.selectedHero = getHeroClass(this.settings.selectedHero).id;
+    if (this.phase === "title") {
+      this.stats = computeBuildStats([], null, this.selectedHero);
+      this.player = createPlayer(this.level.playerSpawn, this.stats);
+    }
     this.audio.setSettings(this.settings);
     this.cb.onSettingsLoaded?.(this.settings);
+    this.cb.onHeroChange?.(this.selectedHero);
   }
 
   async updateSettings(partial) {
     this.settings = await this.scores.saveSettings(partial);
     this.audio.setSettings(this.settings);
     return this.settings;
+  }
+
+  selectHero(heroId) {
+    const hero = getHeroClass(heroId);
+    this.selectedHero = hero.id;
+    this.updateSettings({ selectedHero: hero.id });
+    if (this.phase === "title") {
+      this.stats = computeBuildStats([], null, this.selectedHero);
+      this.player = createPlayer(this.level.playerSpawn, this.stats);
+    }
+    this.cb.onHeroChange?.(this.selectedHero);
+    return this.selectedHero;
   }
 
   resize() {
@@ -189,13 +208,13 @@ export class GameEngine {
   }
 
   _loadStage(stageId) {
-    this.stats = computeBuildStats(this.ownedRelics, this.mutator);
+    this.stats = computeBuildStats(this.ownedRelics, this.mutator, this.selectedHero);
     this.level = buildLevel(stageId);
     this._resetStageState();
   }
 
   _loadEndlessFloor(floor) {
-    this.stats = computeBuildStats(this.ownedRelics, this.mutator);
+    this.stats = computeBuildStats(this.ownedRelics, this.mutator, this.selectedHero);
     this.level = generateEndlessStage(floor, this.rng);
     this._resetStageState();
   }
@@ -247,11 +266,21 @@ export class GameEngine {
     }
   }
 
-  onAttackPress() {
+  screenToWorldAngle(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const vx = ((clientX - rect.left) / rect.width) * VIEW_W;
+    const vy = ((clientY - rect.top) / rect.height) * VIEW_H;
+    const wx = vx + (this.camX - VIEW_W / 2);
+    const wy = vy + (this.camY - VIEW_H / 2);
+    return Math.atan2(wy - (this.player.y - 6), wx - this.player.x);
+  }
+
+  onAttackPress(aimAngle = null) {
     this.audio.unlock();
     if (this.phase !== "playing") return;
     this.input.attackHeld = true;
-    startPlayerAttack(this, false);
+    startPlayerAttack(this, false, aimAngle);
   }
 
   onAttackRelease() {
@@ -310,6 +339,7 @@ export class GameEngine {
       stageReached: this.mode === "endless" ? this.endlessFloor : this.stageIdx + 1,
       relics: this.ownedRelics.slice(),
       mutator: this.mutator,
+      heroId: this.selectedHero,
       date: this.dateKey,
       kills: this.enemiesKilled,
       perfectDodges: this.perfectDodges,
@@ -378,6 +408,7 @@ export class GameEngine {
         stageReached: STAGE_ORDER.length,
         relics: this.ownedRelics.slice(),
         mutator: this.mutator,
+        heroId: this.selectedHero,
         date: this.dateKey,
         kills: this.enemiesKilled,
         perfectDodges: this.perfectDodges,
@@ -500,7 +531,13 @@ export class GameEngine {
 
   getHudSnapshot() {
     const boss = this.enemies.find((e) => e.isBoss) || null;
+    const hero = getHeroClass(this.player.heroId);
     return {
+      heroId: hero.id,
+      heroName: hero.name,
+      heroBadge: hero.badge,
+      heroStyle: hero.style,
+      attackIcon: hero.attackIcon,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
       shield: this.player.shield,
@@ -528,9 +565,11 @@ export class GameEngine {
     window.__EMBERVALE__ = {
       getState: () => ({
         phase: this.phase,
+        heroId: this.selectedHero,
         stageId: this.level.id,
         wave: this.waveIdx + 1,
         enemies: this.enemies.length,
+        projectiles: this.projectiles.length,
         player: { x: Math.round(this.player.x), y: Math.round(this.player.y), hp: this.player.hp },
         score: this.liveScore,
         combo: this.comboMultiplier,
@@ -540,6 +579,8 @@ export class GameEngine {
         ownedRelics: this.ownedRelics.slice(),
       }),
       waitForSprites: () => this.atlas.ready,
+      setHero: (heroId) => this.selectHero(heroId),
+      getHero: () => this.selectedHero,
       loadStage: (stageId) => {
         this.mode = "practice";
         this.mutator = null;
@@ -559,8 +600,9 @@ export class GameEngine {
         this.cb.onRelicDraft?.(choices, this.ownedRelics.map(getRelic).filter(Boolean));
       },
       seedSampleScores: async () => {
-        await this.scores.submitRun({ tag: "STEW", score: 18420, grade: "S", stageReached: 5, cleared: true, relics: ["storm_edge", "ashen_pact", "phantom_step"], mode: "campaign" });
-        await this.scores.submitRun({ tag: "VALE", score: 14180, grade: "A", stageReached: 5, cleared: true, relics: ["frost_wake", "nova_core"], mode: "campaign" });
+        await this.scores.submitRun({ tag: "STEW", heroId: "archer", score: 19240, grade: "S", stageReached: 5, cleared: true, relics: ["storm_edge", "shatter_lens", "twin_zephyr"], mode: "campaign" });
+        await this.scores.submitRun({ tag: "VALE", heroId: "mage", score: 16890, grade: "S", stageReached: 5, cleared: true, relics: ["ember_brand", "nova_core"], mode: "campaign" });
+        await this.scores.submitRun({ tag: "KAI", heroId: "vanguard", score: 14180, grade: "A", stageReached: 5, cleared: true, relics: ["ashen_pact", "phantom_step"], mode: "campaign" });
         await this.scores.recordStageClear({ stageId: "ruins", score: 4520, grade: "S", timeSec: 64, noHit: true, secret: true });
         await this.scores.recordStageClear({ stageId: "shrine", score: 3480, grade: "A", timeSec: 82, noHit: false, secret: true });
         await this.scores.unlockRelic("storm_edge");
