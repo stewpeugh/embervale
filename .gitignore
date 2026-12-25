@@ -1,6 +1,19 @@
-.DS_Store
+# Local agent worktrees
+.worktrees/
+
+# Dependencies & Cloudflare
 node_modules/
 .wrangler/
-*.log
+
+# Secrets & local env overrides
 .env
 .env.*
+!.env.example
+
+# OS, logs & editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.swp
+*.swo
