@@ -482,13 +482,72 @@ $("btnPlayPortrait").addEventListener("click", () => {
 window.addEventListener("resize", checkOrientation);
 checkOrientation();
 
+// Fullscreen toggle (for playing inside Chrome without browser header/bottom bars)
+const fsBtns = [$("btnTitleFullscreen"), $("btnFullscreen")].filter(Boolean);
+const fsSupported = () => Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const isFsActive = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+const isStandalonePwa = () =>
+  window.matchMedia?.("(display-mode: fullscreen), (display-mode: standalone)").matches || Boolean(window.navigator.standalone);
+
+function syncFullscreenButtons() {
+  const show = fsSupported() && !isStandalonePwa();
+  const active = isFsActive();
+  for (const btn of fsBtns) {
+    btn.classList.toggle("hidden", !show);
+    btn.classList.toggle("active", active);
+    btn.textContent = active ? "⤢" : "⛶";
+    btn.setAttribute("aria-label", active ? "Exit Fullscreen" : "Enter Fullscreen");
+  }
+}
+
+async function toggleFullscreen() {
+  try {
+    if (isFsActive()) {
+      await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
+    } else {
+      const el = document.documentElement;
+      await (el.requestFullscreen?.() || el.webkitRequestFullscreen?.());
+      screen.orientation?.lock?.("landscape")?.catch(() => {});
+    }
+  } catch {
+    // Browser declined fullscreen request (e.g., iOS Safari non-video element)
+  }
+  syncFullscreenButtons();
+}
+
+for (const btn of fsBtns) btn.addEventListener("click", toggleFullscreen);
+document.addEventListener("fullscreenchange", syncFullscreenButtons);
+document.addEventListener("webkitfullscreenchange", syncFullscreenButtons);
+syncFullscreenButtons();
+
 // Boot
 renderHeroPicker(engine.selectedHero);
 showOnly("title");
 engine.startLoop();
 
 if ("serviceWorker" in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded) {
+      reloaded = true;
+      window.location.reload();
+    }
+  });
+
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("service-worker.js").catch(() => {});
+    navigator.serviceWorker
+      .register("service-worker.js", { updateViaCache: "none" })
+      .then((reg) => {
+        let lastCheck = Date.now();
+        reg.update().catch(() => {});
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible" && Date.now() - lastCheck > 15000) {
+            lastCheck = Date.now();
+            reg.update().catch(() => {});
+          }
+        });
+      })
+      .catch(() => {});
   });
 }

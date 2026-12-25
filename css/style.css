@@ -295,6 +295,17 @@ html, body {
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgba(255, 235, 175, 0.16), 0 3px 8px rgba(0, 0, 0, 0.42);
 }
+.hud-icon-btn.active {
+  border-color: var(--gold);
+  color: var(--gold);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 175, 0.3), 0 0 12px rgba(244, 201, 107, 0.45);
+}
+.title-fs-btn {
+  position: fixed;
+  top: var(--safe-t);
+  right: var(--safe-r);
+  z-index: 35;
+}
 
 #bossBar {
   position: fixed;

@@ -1,4 +1,4 @@
-const CACHE_NAME = "embervale-v3";
+const CACHE_NAME = "embervale-v4";
 const ASSETS = [
   "./",
   "./manifest.json",
@@ -51,6 +51,19 @@ const ASSETS = [
   "./js/main.js"
 ];
 
+function isAppShellRequest(request, url) {
+  if (request.mode === "navigate") return true;
+  const p = url.pathname;
+  return (
+    p.endsWith("/") ||
+    p.endsWith(".html") ||
+    p.endsWith(".js") ||
+    p.endsWith(".css") ||
+    p.endsWith("/manifest.json") ||
+    p === "/manifest.json"
+  );
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
@@ -73,7 +86,32 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  if (new URL(event.request.url).origin !== self.location.origin) return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (isAppShellRequest(event.request, url)) {
+    // Network-first for HTML/JS/CSS/manifest so new deploys appear immediately when online
+    event.respondWith(
+      fetch(event.request, { cache: "no-cache" })
+        .then((response) => {
+          if (response.ok && response.type === "basic") {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match(event.request).then((cached) => {
+            if (cached) return cached;
+            if (event.request.mode === "navigate") return caches.match("./");
+            return Response.error();
+          })
+        )
+    );
+    return;
+  }
+
+  // Cache-first for static media sprites/icons (instant offline loads)
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
@@ -83,12 +121,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
         return response;
-      }).catch(() => {
-        if (event.request.mode === "navigate") {
-          return caches.match("./");
-        }
-        return Response.error();
-      });
+      }).catch(() => Response.error());
     })
   );
 });
