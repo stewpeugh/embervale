@@ -162,10 +162,22 @@ function bakeTileVariant(biome, kind, variant) {
 }
 
 const SPRITE_MANIFEST = {
-  hero: {
-    front: "assets/sprites/hero-front.webp",
-    back: "assets/sprites/hero-back.webp",
-    slash: "assets/sprites/hero-slash.webp",
+  heroes: {
+    vanguard: {
+      front: "assets/sprites/hero-front.webp",
+      back: "assets/sprites/hero-back.webp",
+      slash: "assets/sprites/hero-slash.webp",
+    },
+    archer: {
+      front: "assets/sprites/archer-front.webp",
+      back: "assets/sprites/archer-back.webp",
+      slash: "assets/sprites/archer-attack.webp",
+    },
+    mage: {
+      front: "assets/sprites/mage-front.webp",
+      back: "assets/sprites/mage-back.webp",
+      slash: "assets/sprites/mage-attack.webp",
+    },
   },
   enemies: {
     sentinel: "assets/sprites/enemy-sentinel.webp",
@@ -217,11 +229,34 @@ export function createSpriteAtlas() {
   }
 
   // Loaded Option B 32-bit WebP images
-  const img = { hero: {}, enemies: {}, props: {}, extra: {} };
+  const img = {
+    heroes: { vanguard: {}, archer: {}, mage: {} },
+    hero: null,
+    enemies: {},
+    props: {},
+    extra: {},
+  };
+  img.hero = img.heroes.vanguard;
   const tasks = [];
   let loadedCount = 0;
 
   for (const [group, entries] of Object.entries(SPRITE_MANIFEST)) {
+    if (group === "heroes") {
+      for (const [heroId, poses] of Object.entries(entries)) {
+        img.heroes[heroId] = img.heroes[heroId] || {};
+        for (const [pose, src] of Object.entries(poses)) {
+          tasks.push(
+            loadImg(src).then((el) => {
+              if (el) {
+                img.heroes[heroId][pose] = el;
+                loadedCount += 1;
+              }
+            })
+          );
+        }
+      }
+      continue;
+    }
     for (const [key, src] of Object.entries(entries)) {
       tasks.push(
         loadImg(src).then((el) => {

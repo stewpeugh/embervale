@@ -5,9 +5,13 @@
 // - Real-time Verlet cloth cape/scarf, tapered crescent blade smears, branching lightning, bouncing debris
 // - Foreground parallax framing silhouettes & deeper chiaroscuro colored lightmaps.
 
-import { MAP_COLS, MAP_ROWS, TILE, TILE_TYPE, VIEW_H, VIEW_W } from "./constants.js";
+import { MAP_COLS, MAP_ROWS, TILE, TILE_TYPE, VIEW_H, VIEW_W, getHeroClass } from "./constants.js";
 
 const RENDER_SCALE = 2; // 960x540 sharp offscreen buffers
+
+function heroSet(sprites, heroId) {
+  return sprites.heroes?.[heroId] || sprites.hero;
+}
 
 function hexToRgba(hex, a) {
   const n = parseInt(hex.replace("#", ""), 16);
@@ -394,8 +398,8 @@ export class DioramaRenderer {
           eCtx.fill();
         }
       }
-      // Reflect hero in water!
-      const hImg = sprites.hero.front;
+      // Reflect active hero in water!
+      const hImg = heroSet(sprites, world.player.heroId)?.front;
       if (hImg) {
         ctx.save();
         ctx.translate(world.player.x + ox + reflectRipple * 0.7, world.player.y + oy + 6);
@@ -580,6 +584,43 @@ export class DioramaRenderer {
       eCtx.restore();
     }
 
+    // 3b. Live soft-aim lock-on reticle for ranged heroes (Archer & Mage)
+    const activeHero = getHeroClass(world.player.heroId);
+    if (activeHero.style === "ranged" && world.phase === "playing" && world.player.softTarget) {
+      const st = world.player.softTarget;
+      const sx_ = st.x + ox;
+      const sy_ = st.y + oy;
+      const rr = (st.r || 9) + 5 + Math.sin(t * 9) * 1.4;
+      ctx.save();
+      eCtx.save();
+      ctx.strokeStyle = activeHero.color;
+      eCtx.strokeStyle = activeHero.color;
+      ctx.globalAlpha = 0.85;
+      eCtx.globalAlpha = 0.42;
+      ctx.lineWidth = 1.4;
+      eCtx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.ellipse(sx_, sy_, rr, rr * 0.62, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      eCtx.beginPath();
+      eCtx.ellipse(sx_, sy_, rr, rr * 0.62, 0, 0, Math.PI * 2);
+      eCtx.stroke();
+      // 4 crisp corner ticks
+      for (let i = 0; i < 4; i++) {
+        const a = t * 1.4 + (i * Math.PI) / 2;
+        const x1 = sx_ + Math.cos(a) * (rr - 2);
+        const y1 = sy_ + Math.sin(a) * (rr - 2) * 0.62;
+        const x2 = sx_ + Math.cos(a) * (rr + 3.5);
+        const y2 = sy_ + Math.sin(a) * (rr + 3.5) * 0.62;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      eCtx.restore();
+    }
+
     // 4. Strict Y-sorted render list
     const drawList = [];
 
@@ -699,6 +740,8 @@ export class DioramaRenderer {
       });
     }
 
+    const hSprites = heroSet(sprites, world.player.heroId);
+
     for (const dc of world.decoys) {
       drawList.push({
         y: dc.y,
@@ -706,7 +749,7 @@ export class DioramaRenderer {
           const a = Math.min(1, dc.fuse / 0.45);
           ctx.save();
           ctx.globalAlpha = 0.52 + 0.35 * Math.sin(t * 28);
-          if (sprites.hero.front) this._drawImgHeight(ctx, sprites.hero.front, dc.x + ox, dc.y + oy + 4, 38);
+          if (hSprites?.front) this._drawImgHeight(ctx, hSprites.front, dc.x + ox, dc.y + oy + 4, 38);
           ctx.restore();
           eCtx.fillStyle = `rgba(196,138,255,${a * 0.8})`;
           eCtx.beginPath();
@@ -720,7 +763,7 @@ export class DioramaRenderer {
       drawList.push({
         y: g.y - 1,
         draw: () => {
-          const img = g.facing === "up" ? sprites.hero.back : sprites.hero.front;
+          const img = g.facing === "up" ? hSprites?.back : hSprites?.front;
           ctx.save();
           ctx.globalAlpha = (g.life / 0.18) * 0.36;
           if (img) this._drawImgHeight(ctx, img, g.x + ox, g.y + oy + 4, 38, g.facing === "left");
@@ -733,7 +776,7 @@ export class DioramaRenderer {
       });
     }
 
-    // Hero with real-time Verlet cape ribbon + Option B 32-bit pixel sprite + squash/stretch/tilt!
+    // Hero with Option B 32-bit pixel sprite + squash/stretch/tilt!
     const p = world.player;
     drawList.push({
       y: p.y,
@@ -747,10 +790,10 @@ export class DioramaRenderer {
 
         const heroBob = p.moving ? Math.abs(Math.sin(p.runAnim)) * 2.4 : Math.sin(t * 2.8) * 0.8;
         const img = p.atkTimer > 0
-          ? sprites.hero.slash || sprites.hero.front
+          ? hSprites?.slash || hSprites?.front
           : p.facing === "up"
-          ? sprites.hero.back || sprites.hero.front
-          : sprites.hero.front;
+          ? hSprites?.back || hSprites?.front
+          : hSprites?.front;
         const flip = p.facing === "left" || (p.atkTimer > 0 && Math.cos(p.atkAngle) < 0);
 
         ctx.save();
@@ -972,14 +1015,120 @@ export class DioramaRenderer {
     }
 
     for (const pr of world.projectiles) {
-      ctx.fillStyle = "#FFFFFF";
-      ctx.beginPath();
-      ctx.arc(pr.x + ox, pr.y + oy, pr.radius, 0, Math.PI * 2);
-      ctx.fill();
-      eCtx.fillStyle = pr.color;
-      eCtx.beginPath();
-      eCtx.arc(pr.x + ox, pr.y + oy, pr.radius * 2.1, 0, Math.PI * 2);
-      eCtx.fill();
+      const px_ = pr.x + ox;
+      const py_ = pr.y + oy;
+      const ang = pr.angle ?? Math.atan2(pr.vy, pr.vx);
+
+      if (pr.kind === "arrow") {
+        ctx.save();
+        ctx.translate(px_, py_);
+        ctx.rotate(ang);
+        // Emerald wind trail
+        const tg = ctx.createLinearGradient(-18, 0, 4, 0);
+        tg.addColorStop(0, "rgba(124,255,158,0)");
+        tg.addColorStop(1, "rgba(124,255,158,0.68)");
+        ctx.fillStyle = tg;
+        ctx.fillRect(-18, -1.5, 22, 3);
+        // Wooden/gold shaft + feathered fletching + cyan arrowhead
+        ctx.fillStyle = "#593A22";
+        ctx.fillRect(-10, -1, 14, 2);
+        ctx.fillStyle = "#E8FFF0";
+        ctx.fillRect(-11, -3, 3.5, 1.8);
+        ctx.fillRect(-11, 1.2, 3.5, 1.8);
+        ctx.fillStyle = "#9CFFC0";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(2, -3.2);
+        ctx.lineTo(2, 3.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        eCtx.save();
+        eCtx.translate(px_, py_);
+        eCtx.rotate(ang);
+        eCtx.fillStyle = "rgba(124,255,158,0.5)";
+        eCtx.fillRect(-12, -2, 19, 4);
+        eCtx.restore();
+      } else if (pr.kind === "starshot") {
+        ctx.save();
+        ctx.translate(px_, py_);
+        ctx.rotate(ang);
+        const sg = ctx.createLinearGradient(-28, 0, 10, 0);
+        sg.addColorStop(0, "rgba(255,232,102,0)");
+        sg.addColorStop(0.6, "rgba(124,238,255,0.65)");
+        sg.addColorStop(1, "#FFFFFF");
+        ctx.fillStyle = sg;
+        ctx.fillRect(-28, -3.2, 36, 6.4);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(0, -6.5);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(0, 6.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        eCtx.save();
+        eCtx.translate(px_, py_);
+        eCtx.rotate(ang);
+        eCtx.fillStyle = "rgba(255,224,96,0.62)";
+        eCtx.beginPath();
+        eCtx.ellipse(-4, 0, 18, 6.5, 0, 0, Math.PI * 2);
+        eCtx.fill();
+        eCtx.restore();
+      } else if (pr.kind === "fireball") {
+        const flick = 0.88 + 0.16 * Math.sin(t * 28 + pr.x);
+        ctx.save();
+        ctx.translate(px_, py_);
+        ctx.rotate(ang);
+        // Blazing trailing tail
+        const fg = ctx.createLinearGradient(-pr.radius * 3.1, 0, pr.radius, 0);
+        fg.addColorStop(0, "rgba(255,90,24,0)");
+        fg.addColorStop(0.55, "rgba(255,112,34,0.72)");
+        fg.addColorStop(1, pr.color || "#FF9B54");
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.ellipse(-pr.radius * 0.9, 0, pr.radius * 2.2, pr.radius * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pr.color || "#FF8438";
+        ctx.beginPath();
+        ctx.arc(0, 0, pr.radius * flick, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#FFF5D6";
+        ctx.beginPath();
+        ctx.arc(1, 0, pr.radius * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        eCtx.fillStyle = hexToRgba(pr.color || "#FF8C3A", 0.52);
+        eCtx.beginPath();
+        eCtx.arc(px_, py_, pr.radius * 2.0, 0, Math.PI * 2);
+        eCtx.fill();
+      } else if (pr.kind === "crescent") {
+        ctx.save();
+        ctx.translate(px_, py_);
+        ctx.rotate(ang);
+        drawCrescentSmear(ctx, -4, 0, pr.radius * 1.9, -1.05, 1.05, 5.2, pr.color || "#FF9F5A");
+        drawCrescentSmear(ctx, -3, 0, pr.radius * 1.9, -0.9, 0.9, 2.4, "#FFFFFF");
+        ctx.restore();
+
+        eCtx.save();
+        eCtx.translate(px_, py_);
+        eCtx.rotate(ang);
+        drawCrescentSmear(eCtx, -4, 0, pr.radius * 1.95, -1.1, 1.1, 6.5, pr.color || "#FF9F5A");
+        eCtx.restore();
+      } else {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.arc(px_, py_, pr.radius, 0, Math.PI * 2);
+        ctx.fill();
+        eCtx.fillStyle = pr.color;
+        eCtx.beginPath();
+        eCtx.arc(px_, py_, pr.radius * 2.1, 0, Math.PI * 2);
+        eCtx.fill();
+      }
     }
 
     for (const pt of world.particles) {
@@ -1023,9 +1172,14 @@ export class DioramaRenderer {
     for (const cr of level.crystals) {
       if (cr.alive) carveLight(cr.x + ox, cr.y + oy - 10, 84, 0.96);
     }
+    for (const pr of world.projectiles) {
+      if (pr.kind === "fireball" || pr.kind === "starshot" || pr.kind === "crescent") {
+        carveLight(pr.x + ox, pr.y + oy, pr.kind === "starshot" ? 68 : 58, 0.85);
+      }
+    }
     ctx.drawImage(this.lightCanvas, 0, 0, VIEW_W, VIEW_H);
 
-    // Warm/cool colored bounce tint on floor around lights
+    // Warm/cool colored bounce tint on floor around lights & blazing projectiles
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     for (const pr of level.props) {
@@ -1036,6 +1190,17 @@ export class DioramaRenderer {
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(pr.x + ox, pr.y + oy - 12, pr.light.r * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const pr of world.projectiles) {
+      if (pr.kind !== "fireball" && pr.kind !== "starshot" && pr.kind !== "crescent") continue;
+      const rad = pr.kind === "fireball" ? 42 : 34;
+      const g = ctx.createRadialGradient(pr.x + ox, pr.y + oy, 2, pr.x + ox, pr.y + oy, rad);
+      g.addColorStop(0, hexToRgba(pr.color || "#FF9B54", 0.18));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(pr.x + ox, pr.y + oy, rad, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

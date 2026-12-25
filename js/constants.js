@@ -45,6 +45,83 @@ export const PLAYER_BASE = Object.freeze({
   softAimRange: 88,
 });
 
+export const HERO_ORDER = Object.freeze(["vanguard", "archer", "mage"]);
+export const DEFAULT_HERO_ID = "vanguard";
+
+export const HERO_CLASSES = Object.freeze({
+  vanguard: Object.freeze({
+    id: "vanguard",
+    name: "Vanguard",
+    role: "Sword · Finisher Wave",
+    badge: "⚔",
+    attackIcon: "⚔",
+    color: "#FFE066",
+    burstName: "AETHER NOVA!",
+    portrait: "assets/sprites/hero-front.webp",
+    style: "melee",
+    maxHp: 6,
+    moveSpeed: 106,
+    baseDamage: 16,
+    dashStaminaCost: 28,
+    burstCooldown: 9.0,
+    burstRadius: 92,
+    chargeMoveScale: 0.52,
+    softAimRange: 88,
+    softAimConeRad: (38 * Math.PI) / 180,
+    pips: Object.freeze({ hp: 3, spd: 2, rng: 1 }),
+  }),
+  archer: Object.freeze({
+    id: "archer",
+    name: "Archer",
+    role: "Bow · Rapid Pierce",
+    badge: "🏹",
+    attackIcon: "🏹",
+    color: "#7CFF9E",
+    burstName: "ARROW STORM!",
+    portrait: "assets/sprites/archer-front.webp",
+    style: "ranged",
+    maxHp: 5,
+    moveSpeed: 118,
+    baseDamage: 13,
+    dashStaminaCost: 23,
+    burstCooldown: 8.5,
+    burstRadius: 105,
+    chargeMoveScale: 0.62,
+    softAimRange: 255,
+    softAimConeRad: (52 * Math.PI) / 180,
+    fallbackAimRange: 240,
+    pointBlankRange: 34,
+    pips: Object.freeze({ hp: 2, spd: 3, rng: 3 }),
+  }),
+  mage: Object.freeze({
+    id: "mage",
+    name: "Mage",
+    role: "Fireball · AoE Splash",
+    badge: "🔥",
+    attackIcon: "🔥",
+    color: "#FF9B54",
+    burstName: "INFERNO NOVA!",
+    portrait: "assets/sprites/mage-front.webp",
+    style: "ranged",
+    maxHp: 5,
+    moveSpeed: 102,
+    baseDamage: 15,
+    dashStaminaCost: 26,
+    burstCooldown: 8.0,
+    burstRadius: 112,
+    chargeMoveScale: 0.54,
+    softAimRange: 235,
+    softAimConeRad: (54 * Math.PI) / 180,
+    fallbackAimRange: 225,
+    pointBlankRange: 34,
+    pips: Object.freeze({ hp: 2, spd: 2, rng: 3 }),
+  }),
+});
+
+export function getHeroClass(id) {
+  return HERO_CLASSES[id] || HERO_CLASSES.vanguard;
+}
+
 export const COMBO_STEPS = Object.freeze([
   { name: "Slash I", dmgMult: 1.0, range: 36, arcRad: (132 * Math.PI) / 180, duration: 0.18, activeStart: 0.04, activeEnd: 0.13, lunge: 95, knockback: 90, hitStop: 0.032, shake: 2.0 },
   { name: "Slash II", dmgMult: 1.2, range: 39, arcRad: (150 * Math.PI) / 180, duration: 0.19, activeStart: 0.04, activeEnd: 0.14, lunge: 115, knockback: 115, hitStop: 0.038, shake: 2.5 },

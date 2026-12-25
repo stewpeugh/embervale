@@ -1,6 +1,6 @@
 // Pure scoring/rank math + async ScoreService (Phase 1 localStorage, Phase 2 D1-ready seam, DOM-free).
 
-import { GRADE_ORDER, RANK_THRESHOLDS } from "./constants.js";
+import { GRADE_ORDER, HERO_CLASSES, RANK_THRESHOLDS } from "./constants.js";
 
 const STORAGE_PREFIX = "embervale_v1_";
 const DEFAULT_SETTINGS = Object.freeze({
@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   musicVolume: 0.45,
   sfxVolume: 0.72,
   muted: false,
+  selectedHero: "vanguard",
 });
 
 function gradeForScore(score) {
@@ -117,6 +118,7 @@ export class ScoreService {
       date: entry.date || new Date().toISOString().slice(0, 10),
       mode,
       mutator: entry.mutator || null,
+      heroId: HERO_CLASSES[entry.heroId] ? entry.heroId : "vanguard",
     };
     list.push(clean);
     list.sort((a, b) => b.score - a.score || b.stageReached - a.stageReached);

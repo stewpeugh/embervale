@@ -20,6 +20,7 @@
       <div class="subtitle">Shattered Realms</div>
     </div>
     <div id="dailyBadge" class="daily-badge">Daily Seed</div>
+    <div id="heroPicker" class="hero-picker" role="radiogroup" aria-label="Choose Hero"></div>
     <div class="title-actions">
       <button id="btnPlayCampaign" type="button" class="btn primary">Play Campaign</button>
       <button id="btnPlayDaily" type="button" class="btn daily">Daily Run</button>
@@ -27,7 +28,7 @@
       <button id="btnScoreboard" type="button" class="btn">Scoreboard</button>
       <button id="btnSettings" type="button" class="btn">Settings</button>
     </div>
-    <div class="title-foot">Landscape Mobile-First HD-2D · Offline PWA · WASD + Click / Space / E</div>
+    <div class="title-foot">Landscape Mobile-First HD-2D · Offline PWA · WASD + Click Aim / Space / E</div>
   </section>
 
   <!-- Compact Top HUD -->
@@ -38,7 +39,7 @@
       <div class="meter burst"><div id="hudBurstFill"></div></div>
     </div>
     <div class="hud-center">
-      <div id="hudStageName">Moss Ruins</div>
+      <div class="stage-row"><span id="hudHeroBadge" class="hero-pill">⚔</span><span id="hudStageName">Moss Ruins</span></div>
       <div id="hudWave">W1/3</div>
     </div>
     <div class="hud-right">
@@ -67,7 +68,7 @@
       <button id="btnDash" type="button" class="act-btn" aria-label="Dash">DASH</button>
       <button id="btnAttack" type="button" class="act-btn" aria-label="Attack">
         <span id="atkChargeRing"></span>
-        ⚔
+        <span id="btnAttackIcon">⚔</span>
       </button>
     </div>
   </div>
@@ -76,7 +77,7 @@
   <div id="pauseOverlay" class="modal-overlay hidden">
     <div class="modal-panel narrow">
       <div class="modal-head"><h2>Paused</h2></div>
-      <div class="muted">Attack: Hold for Whirlwind · Dash into enemy glows for Perfect Dodge Slow-Mo!</div>
+      <div class="muted">Tap to strike/shoot (auto-melee at point-blank!) · Hold Attack to Charge · Dash into enemy glows for Perfect Dodge Slow-Mo!</div>
       <div class="modal-actions">
         <button id="btnResume" type="button" class="btn primary">Resume</button>
         <button id="btnRestartStage" type="button" class="btn">Restart Realm</button>

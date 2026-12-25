@@ -1,12 +1,12 @@
 // 12 build-defining relics, drafting logic, and stat aggregation (DOM-free).
 
-import { PLAYER_BASE } from "./constants.js";
+import { PLAYER_BASE, getHeroClass } from "./constants.js";
 
 export const RELICS = Object.freeze([
   {
     id: "storm_edge",
     name: "Storm Edge",
-    tagline: "3rd combo hit arcs chain lightning to 3 nearby foes.",
+    tagline: "3rd combo/shot or charged hit arcs chain lightning to 3 foes.",
     color: "#57E4FF",
     symbol: "⚡",
     category: "offense",
@@ -42,7 +42,7 @@ export const RELICS = Object.freeze([
   {
     id: "shatter_lens",
     name: "Shatter Lens",
-    tagline: "Charged cleave +35% reach and deflects projectiles 2.5×.",
+    tagline: "Charged attack +35% reach/size & deflects enemy projectiles.",
     color: "#82FFF0",
     symbol: "◈",
     category: "offense",
@@ -78,7 +78,7 @@ export const RELICS = Object.freeze([
   {
     id: "ember_brand",
     name: "Ember Brand",
-    tagline: "Blade strikes ignite enemies with burning ember DoT.",
+    tagline: "Strikes and projectiles ignite foes with burning ember DoT.",
     color: "#FF9F43",
     symbol: "♨",
     category: "offense",
@@ -133,13 +133,15 @@ export function draftRelics(ownedIds = [], rng = Math.random, count = 3) {
   return picked;
 }
 
-export function computeBuildStats(ownedIds = [], mutator = null) {
+export function computeBuildStats(ownedIds = [], mutator = null, heroId = "vanguard") {
+  const hero = getHeroClass(heroId);
   const stats = {
-    maxHp: PLAYER_BASE.maxHp,
-    damage: PLAYER_BASE.baseDamage,
+    heroId: hero.id,
+    maxHp: hero.maxHp,
+    damage: hero.baseDamage,
     dmgMult: 1.0,
-    moveSpeed: PLAYER_BASE.moveSpeed,
-    dashCost: PLAYER_BASE.dashStaminaCost,
+    moveSpeed: hero.moveSpeed,
+    dashCost: hero.dashStaminaCost,
     chargeRangeMult: 1.0,
     deflectProjectiles: false,
     chainLightning: false,
@@ -151,8 +153,8 @@ export function computeBuildStats(ownedIds = [], mutator = null) {
     stageShield: 0,
     igniteDps: 0,
     igniteDuration: 0,
-    burstRadius: PLAYER_BASE.burstRadius,
-    burstCooldown: PLAYER_BASE.burstCooldown,
+    burstRadius: hero.burstRadius,
+    burstCooldown: hero.burstCooldown,
     burstShards: 0,
     executeMult: 1.0,
     scoreBonus: 0,
@@ -199,7 +201,7 @@ export function computeBuildStats(ownedIds = [], mutator = null) {
   }
 
   stats.maxHp = Math.max(2, Math.round(stats.maxHp));
-  stats.damage = Math.round(PLAYER_BASE.baseDamage * stats.dmgMult);
+  stats.damage = Math.round(hero.baseDamage * stats.dmgMult);
   stats.dashCost = Math.max(10, Math.round(stats.dashCost));
   stats.burstCooldown = Math.max(3.5, Number(stats.burstCooldown.toFixed(2)));
   return stats;

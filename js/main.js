@@ -1,7 +1,7 @@
 // UI Shell wiring: Title screen, HUD, Dynamic Floating Joystick, 3-Button Arc,
 // Relic Draft, Stage Clear, Run Summary, Scoreboard/Mastery/Codex, Settings, and SW.
 
-import { BIOMES, STAGE_ORDER } from "./constants.js";
+import { BIOMES, HERO_CLASSES, HERO_ORDER, STAGE_ORDER, getHeroClass } from "./constants.js";
 import { GameEngine } from "./engine.js";
 import { RELICS, getRelic } from "./relics.js";
 import { getDailyMutator, getTodayDateKey } from "./rng.js";
@@ -95,7 +95,11 @@ function updateHud(h) {
     bossBox.classList.add("hidden");
   }
 
-  // Update touch button state rings
+  // Update touch button state rings & hero icon
+  const atkIcon = $("btnAttackIcon");
+  if (atkIcon && h.attackIcon) atkIcon.textContent = h.attackIcon;
+  const heroBadge = $("hudHeroBadge");
+  if (heroBadge && h.heroBadge) heroBadge.textContent = h.heroBadge;
   const burstBtn = $("btnBurst");
   burstBtn.classList.toggle("ready", h.burstReady);
   const chargeRing = $("atkChargeRing");
@@ -107,6 +111,36 @@ function updateHud(h) {
 
 let pendingRunSummary = null;
 
+function renderHeroPicker(selectedId = "vanguard") {
+  const wrap = $("heroPicker");
+  if (!wrap) return;
+  const pips = (n) => "●".repeat(n) + "○".repeat(Math.max(0, 3 - n));
+  wrap.innerHTML = "";
+  for (const id of HERO_ORDER) {
+    const h = HERO_CLASSES[id];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hero-card" + (id === selectedId ? " selected" : "");
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", id === selectedId ? "true" : "false");
+    btn.style.setProperty("--hero-col", h.color);
+    btn.innerHTML = `
+      <div class="hero-portrait-wrap"><img class="hero-portrait" src="${h.portrait}" alt="${h.name}"></div>
+      <div class="hero-info">
+        <div class="hero-name-row"><span>${h.badge}</span><span>${h.name}</span></div>
+        <div class="hero-role">${h.role}</div>
+        <div class="hero-pips">
+          <span>HP <b>${pips(h.pips.hp)}</b></span>
+          <span>SPD <b>${pips(h.pips.spd)}</b></span>
+          <span>RNG <b>${pips(h.pips.rng)}</b></span>
+        </div>
+      </div>
+    `;
+    btn.addEventListener("click", () => engine.selectHero(id));
+    wrap.appendChild(btn);
+  }
+}
+
 const engine = new GameEngine(canvas, {
   onSettingsLoaded: (s) => {
     currentSettings = s;
@@ -116,7 +150,9 @@ const engine = new GameEngine(canvas, {
     $("optMusic").value = Math.round((s.musicVolume ?? 0.45) * 100);
     $("optSfx").value = Math.round((s.sfxVolume ?? 0.72) * 100);
     $("btnMute").textContent = s.muted ? "🔇" : "🔊";
+    renderHeroPicker(s.selectedHero || "vanguard");
   },
+  onHeroChange: (heroId) => renderHeroPicker(heroId),
   onPhaseChange: (phase, hud) => {
     if (phase === "title") showOnly("title");
     else if (phase === "playing") {
@@ -269,16 +305,19 @@ async function renderScoreboard(tab) {
       <table class="sb-table">
         <thead><tr><th>#</th><th>Tag</th><th>Rank</th><th>Score</th><th>Realm</th><th>Build</th></tr></thead>
         <tbody>
-          ${rows.map((r, i) => `
+          ${rows.map((r, i) => {
+            const hero = getHeroClass(r.heroId);
+            return `
             <tr>
               <td>${i + 1}</td>
-              <td><b>${r.tag}</b></td>
+              <td><span class="sb-hero-badge" title="${hero.name}">${hero.badge}</span><b>${r.tag}</b></td>
               <td><span class="grade-pill" data-grade="${r.grade}">${r.grade}</span></td>
               <td>${r.score.toLocaleString()}</td>
               <td>${r.cleared ? "✓ " : ""}${r.stageReached}</td>
               <td>${(r.relics || []).map((id) => { const rl = getRelic(id); return rl ? `<span style="color:${rl.color}" title="${rl.name}">${rl.symbol}</span>` : ""; }).join(" ")}</td>
             </tr>
-          `).join("")}
+          `;
+          }).join("")}
         </tbody>
       </table>
     `;
@@ -422,7 +461,7 @@ window.addEventListener("keyup", (e) => {
 
 canvas.addEventListener("mousedown", (e) => {
   if (engine.phase !== "playing" || isTouchDevice()) return;
-  if (e.button === 0) engine.onAttackPress();
+  if (e.button === 0) engine.onAttackPress(engine.screenToWorldAngle(e.clientX, e.clientY));
   if (e.button === 2) engine.onBurstPress();
 });
 window.addEventListener("mouseup", (e) => {
@@ -444,6 +483,7 @@ window.addEventListener("resize", checkOrientation);
 checkOrientation();
 
 // Boot
+renderHeroPicker(engine.selectedHero);
 showOnly("title");
 engine.startLoop();
 

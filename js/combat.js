@@ -1,6 +1,6 @@
 // Combat simulation, player mechanics, enemy AI state machines, bosses, and arena hazards.
 
-import { COMBO_STEPS, CHARGE_ATTACK, PLAYER_BASE, TILE_TYPE } from "./constants.js";
+import { COMBO_STEPS, CHARGE_ATTACK, PLAYER_BASE, TILE_TYPE, getHeroClass } from "./constants.js";
 import { getTileAt, resolveCircleTileCollision } from "./levels.js";
 
 export const ENEMY_DEFS = Object.freeze({
@@ -74,6 +74,8 @@ export function spawnDebris(world, x, y, count, color, speed = 85, emissive = fa
 
 export function createPlayer(spawn, stats) {
   return {
+    heroId: stats.heroId || "vanguard",
+    softTarget: null,
     x: spawn.x,
     y: spawn.y,
     vx: 0,
@@ -325,6 +327,18 @@ function damagePlayer(world, amount, srcX, srcY) {
   }
 }
 
+function hasLineOfSight(level, x1, y1, x2, y2) {
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  const steps = Math.max(1, Math.ceil(dist / 12));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const tx = x1 + (x2 - x1) * t;
+    const ty = y1 + (y2 - y1) * t;
+    if (getTileAt(level, tx, ty) === TILE_TYPE.WALL) return false;
+  }
+  return true;
+}
+
 function findSoftAimAngle(world, defaultAngle) {
   const p = world.player;
   let best = null;
@@ -342,6 +356,178 @@ function findSoftAimAngle(world, defaultAngle) {
     }
   }
   return best ?? defaultAngle;
+}
+
+function findBestRangedTarget(world, defaultAngle, hero) {
+  const p = world.player;
+  const level = world.level;
+  const candidates = [];
+
+  for (const e of world.enemies) {
+    if (e.state !== "dead") candidates.push({ x: e.x, y: e.y, r: e.radius, priority: 0, kind: "enemy", ref: e });
+  }
+  for (const cd of level.conduits) {
+    if (cd.active && cd.alive) candidates.push({ x: cd.x, y: cd.y, r: 10, priority: 1, kind: "conduit", ref: cd });
+  }
+  for (const cr of level.crystals) {
+    if (cr.alive) candidates.push({ x: cr.x, y: cr.y, r: cr.radius, priority: 2, kind: "crystal", ref: cr });
+  }
+
+  // Pass 1: closest target with line-of-sight inside forward cone
+  let best = null;
+  let bestScore = Infinity;
+  for (const c of candidates) {
+    const dx = c.x - p.x;
+    const dy = c.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d > hero.softAimRange) continue;
+    const a = Math.atan2(dy, dx);
+    if (Math.abs(angleDiff(a, defaultAngle)) > hero.softAimConeRad) continue;
+    if (!hasLineOfSight(level, p.x, p.y, c.x, c.y)) continue;
+    const score = d + c.priority * 26;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { target: c, angle: a };
+    }
+  }
+  if (best) return best;
+
+  // Pass 2: fallback lock onto nearest enemy/conduit with line-of-sight
+  const fallbackRange = hero.fallbackAimRange || hero.softAimRange;
+  bestScore = Infinity;
+  for (const c of candidates) {
+    if (c.priority > 1) continue;
+    const dx = c.x - p.x;
+    const dy = c.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d > fallbackRange) continue;
+    const a = Math.atan2(dy, dx);
+    if (p.moving && !(d <= 155 && Math.abs(angleDiff(a, defaultAngle)) <= (95 * Math.PI) / 180)) continue;
+    if (!hasLineOfSight(level, p.x, p.y, c.x, c.y)) continue;
+    const score = d + c.priority * 26;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { target: c, angle: a };
+    }
+  }
+  return best || { target: null, angle: defaultAngle };
+}
+
+function applyChainLightning(world, sourceEnemy, baseDmg) {
+  let prev = sourceEnemy;
+  const zapped = new Set([sourceEnemy.id]);
+  for (let j = 0; j < 3; j++) {
+    let next = null;
+    let bestD = 96;
+    for (const o of world.enemies) {
+      if (o.state === "dead" || zapped.has(o.id)) continue;
+      const od = Math.hypot(o.x - prev.x, o.y - prev.y);
+      if (od < bestD) {
+        bestD = od;
+        next = o;
+      }
+    }
+    if (!next) break;
+    zapped.add(next.id);
+    world.bolts.push({ x1: prev.x, y1: prev.y - 6, x2: next.x, y2: next.y - 6, life: 0.16, color: "#57E4FF" });
+    triggerDamage(world, next, Math.round(baseDmg * 0.55), 0, 0, { color: "#57E4FF" });
+    prev = next;
+  }
+}
+
+function damageConduit(world, cd, amount) {
+  if (!cd || !cd.active || !cd.alive) return;
+  cd.hp -= Math.round(amount);
+  spawnParticles(world, cd.x, cd.y - 8, 8, "#7CEEFF", 90, true, 2);
+  if (cd.hp <= 0) {
+    cd.alive = false;
+    world.audio.playShatter();
+    world.shockwaves.push({ x: cd.x, y: cd.y, r: 4, maxR: 54, color: "#7CEEFF", life: 0.28, maxLife: 0.28 });
+    addPopup(world, cd.x, cd.y - 22, "CONDUIT BROKEN!", "#7CEEFF", 1.0);
+  }
+}
+
+function smashUrn(world, u) {
+  if (!u || u.hp <= 0) return;
+  const p = world.player;
+  u.hp = 0;
+  spawnParticles(world, u.x, u.y - 4, 8, "#D49B6A", 80, false, 2);
+  if (world.debris) spawnDebris(world, u.x, u.y - 4, 7, "#B56A45", 90, false);
+  world.liveScore += 35;
+  world.baseKillScore += 35;
+  if (Math.random() < 0.28 && p.hp < p.maxHp) {
+    p.hp += 1;
+    addPopup(world, u.x, u.y - 16, "+1 HEART", "#FF7AA2", 0.9);
+  }
+}
+
+function spawnFriendlyProjectile(world, opts) {
+  const angle = opts.angle ?? 0;
+  const speed = opts.speed ?? 240;
+  const px = opts.x ?? world.player.x + Math.cos(angle) * 11;
+  const py = opts.y ?? world.player.y - 6 + Math.sin(angle) * 11;
+  world.projectiles.push({
+    x: px,
+    y: py,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    angle,
+    radius: opts.radius ?? 4.5,
+    dmg: Math.round(opts.dmg ?? world.stats.damage),
+    friendly: true,
+    homing: Boolean(opts.homing),
+    kind: opts.kind || "orb",
+    color: opts.color || "#FFE066",
+    life: opts.life ?? 0.9,
+    maxLife: opts.life ?? 0.9,
+    pierce: opts.pierce ?? 1,
+    hitIds: new Set(),
+    knockback: opts.knockback ?? 85,
+    splashRadius: opts.splashRadius ?? 0,
+    splashMult: opts.splashMult ?? 0.65,
+    crit: Boolean(opts.crit),
+    empowered: Boolean(opts.empowered),
+    chainTrigger: Boolean(opts.chainTrigger),
+    ignite: opts.ignite !== false,
+    deflects: Boolean(opts.deflects),
+  });
+}
+
+function detonateSplash(world, pr, directTargetId = null) {
+  const r = pr.splashRadius;
+  if (!r || r <= 0) return;
+  const splashDmg = Math.max(1, Math.round(pr.dmg * (pr.splashMult || 0.65)));
+  world.shockwaves.push({ x: pr.x, y: pr.y, r: 5, maxR: r, color: pr.color || "#FF9B54", life: 0.28, maxLife: 0.28 });
+  spawnParticles(world, pr.x, pr.y, 12, pr.color || "#FF9B54", 105, true, 2.2);
+  world.audio.playFireSplash();
+  world.shake = Math.max(world.shake, 2.4);
+
+  for (const e of world.enemies) {
+    if (e.state === "dead" || e.id === directTargetId) continue;
+    const d = Math.hypot(e.x - pr.x, e.y - pr.y);
+    if (d <= r + e.radius) {
+      const a = Math.atan2(e.y - pr.y, e.x - pr.x);
+      triggerDamage(world, e, splashDmg, Math.cos(a) * pr.knockback * 0.7, Math.sin(a) * pr.knockback * 0.7, {
+        color: pr.color,
+        ignite: pr.ignite,
+      });
+    }
+  }
+  for (const cd of world.level.conduits) {
+    if (cd.active && cd.alive && Math.hypot(cd.x - pr.x, cd.y - pr.y) <= r + 14) {
+      damageConduit(world, cd, splashDmg);
+    }
+  }
+  for (const cr of world.level.crystals) {
+    if (cr.alive && Math.hypot(cr.x - pr.x, cr.y - pr.y) <= r + cr.radius) {
+      triggerCrystalExplosion(world, cr);
+    }
+  }
+  for (const u of world.level.destructibles) {
+    if (u.hp > 0 && Math.hypot(u.x - pr.x, u.y - pr.y) <= r + 10) {
+      smashUrn(world, u);
+    }
+  }
 }
 
 export function tryStartDash(world, inputX, inputY) {
@@ -416,12 +602,250 @@ export function tryStartDash(world, inputX, inputY) {
   return true;
 }
 
-export function startPlayerAttack(world, charged = false) {
+export function startPlayerAttack(world, charged = false, overrideAngle = null) {
   const p = world.player;
   if (p.atkTimer > 0 && p.atkTimer > 0.06) {
     p.pendingAttack = true;
     return;
   }
+  if (overrideAngle !== null && Number.isFinite(overrideAngle)) {
+    p.aimAngle = overrideAngle;
+  }
+  const hero = getHeroClass(p.heroId);
+
+  // Ranged heroes (Archer & Mage) with Gauntlet-style point-blank auto-melee!
+  if (hero.style === "ranged") {
+    let closeEnemy = null;
+    if (!charged) {
+      const pbRange = hero.pointBlankRange || 34;
+      let bd = Infinity;
+      for (const e of world.enemies) {
+        if (e.state === "dead") continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d <= pbRange + e.radius && d < bd) {
+          bd = d;
+          closeEnemy = e;
+        }
+      }
+    }
+
+    if (closeEnemy) {
+      const isArcher = hero.id === "archer";
+      const cfg = {
+        name: isArcher ? "Snap Strike" : "Staff Pulse",
+        dmgMult: isArcher ? 1.05 : 1.0,
+        range: isArcher ? 40 : 44,
+        arcRad: ((isArcher ? 155 : 190) * Math.PI) / 180,
+        duration: isArcher ? 0.16 : 0.20,
+        activeStart: 0.03,
+        activeEnd: isArcher ? 0.12 : 0.15,
+        lunge: isArcher ? -32 : -22,
+        knockback: isArcher ? 185 : 210,
+        hitStop: 0.034,
+        shake: 2.2,
+      };
+      p.atkIsCharged = false;
+      p.atkConfig = cfg;
+      p.atkDuration = cfg.duration;
+      p.atkTimer = cfg.duration;
+      p.atkAngle = Math.atan2(closeEnemy.y - p.y, closeEnemy.x - p.x);
+      p.aimAngle = p.atkAngle;
+      p.facing = facingFromAngle(p.atkAngle);
+      p.atkHitIds = new Set();
+      p.pendingAttack = false;
+      p.squashX = 1.16;
+      p.squashY = 0.86;
+      p.tilt = Math.cos(p.atkAngle) >= 0 ? -0.1 : 0.1;
+      p.vx += Math.cos(p.atkAngle) * cfg.lunge;
+      p.vy += Math.sin(p.atkAngle) * cfg.lunge;
+      world.slashArcs.push({
+        x: p.x,
+        y: p.y - 4,
+        angle: p.atkAngle,
+        arc: cfg.arcRad,
+        radius: cfg.range,
+        life: cfg.duration * 0.96,
+        maxLife: cfg.duration * 0.96,
+        charged: false,
+        reverse: p.comboStep === 1,
+        color: isArcher ? "#7CFF9E" : "#FF9B54",
+        step: p.comboStep,
+      });
+      world.audio.playSlash(p.comboStep, false);
+      p.comboStep = (p.comboStep + 1) % 3;
+      p.comboResetTimer = PLAYER_BASE.comboWindow;
+      return;
+    }
+
+    // Ranged firing with smart lock-on
+    const pick = findBestRangedTarget(world, p.aimAngle, hero);
+    p.softTarget = pick.target;
+    const aim = overrideAngle !== null && Number.isFinite(overrideAngle) ? overrideAngle : pick.angle;
+    const step = p.comboStep;
+    const isArcher = hero.id === "archer";
+    const duration = charged ? (isArcher ? 0.28 : 0.30) : (isArcher ? 0.19 : 0.24);
+    const empowered = p.empoweredCrit;
+    p.empoweredCrit = false;
+
+    p.atkIsCharged = charged;
+    p.atkConfig = { isRanged: true, duration };
+    p.atkDuration = duration;
+    p.atkTimer = duration;
+    p.atkAngle = aim;
+    p.aimAngle = aim;
+    p.facing = facingFromAngle(aim);
+    p.atkHitIds = new Set();
+    p.pendingAttack = false;
+    p.squashX = charged ? 1.22 : 1.12;
+    p.squashY = charged ? 0.82 : 0.90;
+    p.tilt = Math.cos(aim) >= 0 ? -0.09 : 0.09;
+    // Crisp recoil kick
+    p.vx -= Math.cos(aim) * (charged ? 68 : 26);
+    p.vy -= Math.sin(aim) * (charged ? 68 : 26);
+
+    const muzzleX = p.x + Math.cos(aim) * 12;
+    const muzzleY = p.y - 8 + Math.sin(aim) * 10;
+
+    if (isArcher) {
+      if (charged) {
+        spawnFriendlyProjectile(world, {
+          x: muzzleX,
+          y: muzzleY,
+          angle: aim,
+          speed: 420,
+          life: 0.92,
+          radius: Math.round(6 * world.stats.chargeRangeMult),
+          dmg: Math.round(world.stats.damage * 2.35),
+          knockback: 150,
+          pierce: 99,
+          kind: "starshot",
+          color: "#FFE866",
+          crit: true,
+          empowered,
+          chainTrigger: true,
+          deflects: world.stats.deflectProjectiles,
+        });
+        spawnParticles(world, muzzleX, muzzleY, 10, "#FFE866", 90, true, 2.2);
+        world.shake = Math.max(world.shake, 3.5);
+        world.audio.playBowShot(2, true);
+      } else if (step === 2) {
+        for (const off of [-0.11, 0.11]) {
+          spawnFriendlyProjectile(world, {
+            x: muzzleX,
+            y: muzzleY,
+            angle: aim + off,
+            speed: 335,
+            life: 0.85,
+            radius: 4,
+            dmg: Math.round(world.stats.damage * 0.78),
+            knockback: 65,
+            pierce: 1,
+            kind: "arrow",
+            color: "#7CFF9E",
+            empowered,
+            chainTrigger: true,
+          });
+        }
+        spawnParticles(world, muzzleX, muzzleY, 5, "#7CFF9E", 60, true, 1.8);
+        world.audio.playBowShot(2, false);
+      } else {
+        spawnFriendlyProjectile(world, {
+          x: muzzleX,
+          y: muzzleY,
+          angle: aim,
+          speed: 335,
+          life: 0.85,
+          radius: 4,
+          dmg: Math.round(world.stats.damage * 1.0),
+          knockback: 65,
+          pierce: 1,
+          kind: "arrow",
+          color: "#7CFF9E",
+          empowered,
+        });
+        spawnParticles(world, muzzleX, muzzleY, 4, "#9FFFB8", 55, true, 1.6);
+        world.audio.playBowShot(step, false);
+      }
+    } else {
+      // Mage fireballs & AoE splash
+      if (charged) {
+        for (const off of [-0.24, 0, 0.24]) {
+          spawnFriendlyProjectile(world, {
+            x: muzzleX,
+            y: muzzleY,
+            angle: aim + off,
+            speed: 255,
+            life: 1.0,
+            radius: 6.5,
+            dmg: Math.round(world.stats.damage * 1.15),
+            splashRadius: Math.round(42 * world.stats.chargeRangeMult),
+            splashMult: 0.7,
+            knockback: 110,
+            pierce: 1,
+            kind: "fireball",
+            color: "#FFE066",
+            crit: true,
+            empowered,
+            chainTrigger: true,
+            deflects: world.stats.deflectProjectiles,
+          });
+        }
+        spawnParticles(world, muzzleX, muzzleY, 12, "#FFE066", 95, true, 2.4);
+        world.shake = Math.max(world.shake, 4.0);
+        world.audio.playFireCast(2, true);
+      } else if (step === 2) {
+        spawnFriendlyProjectile(world, {
+          x: muzzleX,
+          y: muzzleY,
+          angle: aim,
+          speed: 220,
+          life: 1.05,
+          radius: 7,
+          dmg: Math.round(world.stats.damage * 1.35),
+          splashRadius: 50,
+          splashMult: 0.75,
+          knockback: 125,
+          pierce: 1,
+          kind: "fireball",
+          color: "#FFD25A",
+          crit: true,
+          empowered,
+          chainTrigger: true,
+        });
+        spawnParticles(world, muzzleX, muzzleY, 8, "#FFD25A", 80, true, 2.0);
+        world.audio.playFireCast(2, false);
+      } else {
+        spawnFriendlyProjectile(world, {
+          x: muzzleX,
+          y: muzzleY,
+          angle: aim,
+          speed: 235,
+          life: 1.05,
+          radius: 5.5,
+          dmg: Math.round(world.stats.damage * 1.0),
+          splashRadius: 36,
+          splashMult: 0.65,
+          knockback: 95,
+          pierce: 1,
+          kind: "fireball",
+          color: "#FF8438",
+          empowered,
+        });
+        spawnParticles(world, muzzleX, muzzleY, 6, "#FF9B54", 65, true, 1.8);
+        world.audio.playFireCast(step, false);
+      }
+    }
+
+    if (!charged) {
+      p.comboStep = (p.comboStep + 1) % 3;
+      p.comboResetTimer = PLAYER_BASE.comboWindow;
+    } else {
+      p.comboStep = 0;
+    }
+    return;
+  }
+
+  // Vanguard melee combo (+ Finisher crescent blade wave!)
   const cfg = charged ? CHARGE_ATTACK : COMBO_STEPS[p.comboStep];
   p.atkIsCharged = charged;
   p.atkConfig = cfg;
@@ -454,6 +878,25 @@ export function startPlayerAttack(world, charged = false) {
     step: p.comboStep,
   });
 
+  if (!charged && p.comboStep === 2) {
+    spawnFriendlyProjectile(world, {
+      x: p.x + Math.cos(p.atkAngle) * 18,
+      y: p.y - 6 + Math.sin(p.atkAngle) * 14,
+      angle: p.atkAngle,
+      speed: 235,
+      life: 0.68,
+      radius: 8,
+      dmg: Math.round(world.stats.damage * 0.9),
+      pierce: 2,
+      knockback: 95,
+      kind: "crescent",
+      color: "#FF9F5A",
+      chainTrigger: true,
+      ignite: true,
+      empowered: false,
+    });
+  }
+
   world.audio.playSlash(p.comboStep, charged);
   if (!charged) {
     p.comboStep = (p.comboStep + 1) % COMBO_STEPS.length;
@@ -467,6 +910,7 @@ export function startPlayerAttack(world, charged = false) {
 export function triggerRelicBurst(world) {
   const p = world.player;
   if (p.burstCharge < 100 || p.burstTimer > 0) return false;
+  const hero = getHeroClass(p.heroId);
   p.burstCharge = 0;
   p.burstTimer = world.stats.burstCooldown;
   p.iframes = Math.max(p.iframes, 0.45);
@@ -474,31 +918,74 @@ export function triggerRelicBurst(world) {
   world.audio.playBurst();
   world.shake = Math.max(world.shake, 7.0);
   world.hitStop = Math.max(world.hitStop, 0.08);
-  world.shockwaves.push({ x: p.x, y: p.y, r: 8, maxR: rad, color: "#8CF0FF", life: 0.42, maxLife: 0.42 });
+  const burstCol = hero.id === "archer" ? "#7CFF9E" : hero.id === "mage" ? "#FF9B54" : "#8CF0FF";
+  world.shockwaves.push({ x: p.x, y: p.y, r: 8, maxR: rad, color: burstCol, life: 0.42, maxLife: 0.42 });
   world.shockwaves.push({ x: p.x, y: p.y, r: 4, maxR: rad * 0.72, color: "#FFE27A", life: 0.36, maxLife: 0.36 });
-  spawnParticles(world, p.x, p.y - 4, 28, "#8EF0FF", 160, true, 2.8);
-  addPopup(world, p.x, p.y - 24, "AETHER NOVA!", "#A8F7FF", 1.25);
+  spawnParticles(world, p.x, p.y - 4, 28, burstCol, 160, true, 2.8);
+  addPopup(world, p.x, p.y - 24, hero.burstName, burstCol, 1.25);
 
   // Erase hostile projectiles inside radius
   world.projectiles = world.projectiles.filter(
     (pr) => pr.friendly || Math.hypot(pr.x - p.x, pr.y - p.y) > rad
   );
 
+  const burstDmgMult = hero.id === "mage" ? 1.18 : 1.0;
   let hitAny = false;
   for (const e of world.enemies) {
     if (e.state === "dead") continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     if (d <= rad + e.radius) {
       const a = Math.atan2(e.y - p.y, e.x - p.x);
-      triggerDamage(world, e, Math.round(PLAYER_BASE.burstDamage * world.stats.dmgMult), Math.cos(a) * 230, Math.sin(a) * 230, {
+      triggerDamage(world, e, Math.round(PLAYER_BASE.burstDamage * burstDmgMult * world.stats.dmgMult), Math.cos(a) * 230, Math.sin(a) * 230, {
         crit: true,
-        color: "#8EF0FF",
+        color: burstCol,
         ignite: true,
       });
+      if (hero.id === "mage" && e.state !== "dead") {
+        e.burnTimer = Math.max(e.burnTimer, 2.6);
+        e.burnDps = Math.max(e.burnDps, world.stats.igniteDps, 10);
+      }
       hitAny = true;
     }
   }
   if (hitAny) registerComboHit(world, 2);
+
+  if (hero.id === "archer") {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      spawnFriendlyProjectile(world, {
+        x: p.x + Math.cos(a) * 12,
+        y: p.y - 4 + Math.sin(a) * 12,
+        angle: a,
+        speed: 295,
+        life: 0.85,
+        radius: 4.5,
+        dmg: Math.round(28 * world.stats.dmgMult),
+        pierce: 2,
+        kind: "arrow",
+        color: "#7CFF9E",
+        crit: true,
+      });
+    }
+  } else if (hero.id === "mage") {
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      spawnFriendlyProjectile(world, {
+        x: p.x + Math.cos(a) * 14,
+        y: p.y - 4 + Math.sin(a) * 14,
+        angle: a,
+        speed: 215,
+        life: 0.9,
+        radius: 5.5,
+        dmg: Math.round(24 * world.stats.dmgMult),
+        splashRadius: 34,
+        splashMult: 0.6,
+        kind: "fireball",
+        color: "#FF9B54",
+        crit: true,
+      });
+    }
+  }
 
   // Nova Core relic spawns 4 homing star shards
   if (world.stats.burstShards > 0) {
@@ -509,12 +996,17 @@ export function triggerRelicBurst(world) {
         y: p.y + Math.sin(a) * 14,
         vx: Math.cos(a) * 150,
         vy: Math.sin(a) * 150,
+        angle: a,
         radius: 5,
         dmg: Math.round(28 * world.stats.dmgMult),
         friendly: true,
         homing: true,
+        kind: "orb",
         color: "#D0A6FF",
         life: 2.2,
+        maxLife: 2.2,
+        pierce: 1,
+        hitIds: new Set(),
       });
     }
   }
@@ -550,6 +1042,7 @@ export function stepCombat(world, dt, input) {
   }
 
   // Movement or dash
+  const hero = getHeroClass(p.heroId);
   if (p.dashTimer > 0) {
     p.dashTimer -= dt;
     p.vx = p.dashDx * PLAYER_BASE.dashSpeed;
@@ -563,7 +1056,7 @@ export function stepCombat(world, dt, input) {
       }
     }
   } else {
-    const moveScale = p.atkTimer > 0 ? 0.35 : p.charging ? 0.52 : 1.0;
+    const moveScale = p.atkTimer > 0 ? 0.35 : p.charging ? (hero.chargeMoveScale || 0.52) : 1.0;
     const tx = input.mx * world.stats.moveSpeed * moveScale;
     const ty = input.my * world.stats.moveSpeed * moveScale;
     p.vx += (tx - p.vx) * Math.min(1, dt * 16);
@@ -574,6 +1067,13 @@ export function stepCombat(world, dt, input) {
       p.facing = facingFromAngle(p.aimAngle);
       p.runAnim += dt * 12;
     }
+  }
+
+  // Live soft-aim lock-on reticle target for ranged heroes
+  if (hero.style === "ranged") {
+    p.softTarget = findBestRangedTarget(world, p.aimAngle, hero).target;
+  } else {
+    p.softTarget = null;
   }
 
   // Hold-to-charge handling
@@ -593,7 +1093,7 @@ export function stepCombat(world, dt, input) {
     p.atkTimer -= dt;
     const elapsed = p.atkDuration - p.atkTimer;
     const cfg = p.atkConfig;
-    if (cfg && elapsed >= cfg.activeStart && elapsed <= cfg.activeEnd) {
+    if (cfg && !cfg.isRanged && elapsed >= cfg.activeStart && elapsed <= cfg.activeEnd) {
       const range = p.atkIsCharged ? cfg.range * world.stats.chargeRangeMult : cfg.range;
       for (const e of world.enemies) {
         if (e.state === "dead" || p.atkHitIds.has(e.id)) continue;
@@ -620,25 +1120,7 @@ export function stepCombat(world, dt, input) {
 
         // Storm Edge chain lightning on 3rd combo hit or charged cleave
         if (world.stats.chainLightning && (p.atkIsCharged || cfg.name === "Finisher")) {
-          let prev = e;
-          const zapped = new Set([e.id]);
-          for (let j = 0; j < 3; j++) {
-            let next = null;
-            let bestD = 96;
-            for (const o of world.enemies) {
-              if (o.state === "dead" || zapped.has(o.id)) continue;
-              const od = Math.hypot(o.x - prev.x, o.y - prev.y);
-              if (od < bestD) {
-                bestD = od;
-                next = o;
-              }
-            }
-            if (!next) break;
-            zapped.add(next.id);
-            world.bolts.push({ x1: prev.x, y1: prev.y - 6, x2: next.x, y2: next.y - 6, life: 0.16, color: "#57E4FF" });
-            triggerDamage(world, next, Math.round(dmg * 0.55), 0, 0, { color: "#57E4FF" });
-            prev = next;
-          }
+          applyChainLightning(world, e, dmg);
         }
       }
 
@@ -647,14 +1129,7 @@ export function stepCombat(world, dt, input) {
         if (!cd.active || !cd.alive || p.atkHitIds.has(cd)) continue;
         if (Math.hypot(cd.x - p.x, cd.y - p.y) <= range + 14) {
           p.atkHitIds.add(cd);
-          cd.hp -= Math.round(world.stats.damage * cfg.dmgMult);
-          spawnParticles(world, cd.x, cd.y - 8, 8, "#7CEEFF", 90, true, 2);
-          if (cd.hp <= 0) {
-            cd.alive = false;
-            world.audio.playShatter();
-            world.shockwaves.push({ x: cd.x, y: cd.y, r: 4, maxR: 54, color: "#7CEEFF", life: 0.28, maxLife: 0.28 });
-            addPopup(world, cd.x, cd.y - 22, "CONDUIT BROKEN!", "#7CEEFF", 1.0);
-          }
+          damageConduit(world, cd, world.stats.damage * cfg.dmgMult);
         }
       }
 
@@ -671,15 +1146,7 @@ export function stepCombat(world, dt, input) {
       for (const u of level.destructibles) {
         if (u.hp <= 0) continue;
         if (Math.hypot(u.x - p.x, u.y - p.y) <= range + 10) {
-          u.hp = 0;
-          spawnParticles(world, u.x, u.y - 4, 8, "#D49B6A", 80, false, 2);
-          if (world.debris) spawnDebris(world, u.x, u.y - 4, 7, "#B56A45", 90, false);
-          world.liveScore += 35;
-          world.baseKillScore += 35;
-          if (Math.random() < 0.28 && p.hp < p.maxHp) {
-            p.hp += 1;
-            addPopup(world, u.x, u.y - 16, "+1 HEART", "#FF7AA2", 0.9);
-          }
+          smashUrn(world, u);
         }
       }
 
@@ -1012,17 +1479,102 @@ export function stepCombat(world, dt, input) {
     }
     pr.x += pr.vx * dt;
     pr.y += pr.vy * dt;
+    pr.angle = Math.atan2(pr.vy, pr.vx);
 
     if (getTileAt(level, pr.x, pr.y) === TILE_TYPE.WALL) {
-      spawnParticles(world, pr.x, pr.y, 4, pr.color, 55, true, 1.5);
+      if (pr.friendly && pr.splashRadius > 0) {
+        detonateSplash(world, pr, null);
+      } else {
+        spawnParticles(world, pr.x, pr.y, 4, pr.color, 55, true, 1.5);
+      }
       return false;
     }
 
     if (pr.friendly) {
+      if (!pr.hitIds) pr.hitIds = new Set();
+      let remaining = pr.pierce ?? 1;
+
+      // Shatter Lens: charged projectiles deflect enemy projectiles!
+      if (pr.deflects) {
+        for (const other of world.projectiles) {
+          if (other === pr || other.friendly) continue;
+          if (Math.hypot(other.x - pr.x, other.y - pr.y) <= pr.radius + other.radius + 10) {
+            other.friendly = true;
+            other.vx = -other.vx * 1.45;
+            other.vy = -other.vy * 1.45;
+            other.dmg = Math.round(other.dmg * 24);
+            other.color = "#82FFF0";
+            other.pierce = 1;
+            other.hitIds = new Set();
+            addPopup(world, other.x, other.y - 12, "DEFLECT!", "#82FFF0", 0.95);
+          }
+        }
+      }
+
       for (const e of world.enemies) {
-        if (e.state !== "dead" && Math.hypot(e.x - pr.x, e.y - pr.y) <= e.radius + pr.radius) {
-          triggerDamage(world, e, pr.dmg, pr.vx * 0.4, pr.vy * 0.4, { crit: true, color: pr.color });
-          return false;
+        if (e.state === "dead" || pr.hitIds.has(e.id)) continue;
+        if (Math.hypot(e.x - pr.x, e.y - pr.y) <= e.radius + pr.radius) {
+          pr.hitIds.add(e.id);
+          const crit = Boolean(pr.crit || pr.empowered);
+          const dmg = pr.empowered ? Math.round(pr.dmg * 1.8) : pr.dmg;
+          const spd = Math.hypot(pr.vx, pr.vy) || 1;
+          const kb = pr.knockback ?? 85;
+          triggerDamage(world, e, dmg, (pr.vx / spd) * kb, (pr.vy / spd) * kb, {
+            crit,
+            ignite: pr.ignite !== false,
+            color: pr.color,
+          });
+          registerComboHit(world, 1);
+          world.hitStop = Math.max(world.hitStop, crit ? 0.032 : 0.014);
+          world.shake = Math.max(world.shake, crit ? 2.4 : 1.0);
+          world.audio.playHit(crit);
+          if (pr.chainTrigger && world.stats.chainLightning) {
+            applyChainLightning(world, e, dmg);
+          }
+          if (pr.splashRadius > 0) {
+            detonateSplash(world, pr, e.id);
+          }
+          remaining -= 1;
+          pr.pierce = remaining;
+          if (remaining <= 0) return false;
+        }
+      }
+
+      // Astral Conduits (Stage 5 Boss Phase 2 mechanic)
+      for (const cd of level.conduits) {
+        if (!cd.active || !cd.alive || pr.hitIds.has(cd)) continue;
+        if (Math.hypot(cd.x - pr.x, cd.y - pr.y) <= 12 + pr.radius) {
+          pr.hitIds.add(cd);
+          damageConduit(world, cd, pr.dmg);
+          if (pr.splashRadius > 0) detonateSplash(world, pr, null);
+          remaining -= 1;
+          pr.pierce = remaining;
+          if (remaining <= 0) return false;
+        }
+      }
+
+      // Resonance Crystals (Stage 3 chain reactions from range!)
+      for (const cr of level.crystals) {
+        if (!cr.alive || pr.hitIds.has(cr)) continue;
+        if (Math.hypot(cr.x - pr.x, cr.y - pr.y) <= cr.radius + pr.radius) {
+          pr.hitIds.add(cr);
+          triggerCrystalExplosion(world, cr);
+          if (pr.splashRadius > 0) detonateSplash(world, pr, null);
+          remaining -= 1;
+          pr.pierce = remaining;
+          if (remaining <= 0) return false;
+        }
+      }
+
+      // Destructible urns (piercing arrows continue straight through!)
+      for (const u of level.destructibles) {
+        if (u.hp <= 0) continue;
+        if (Math.hypot(u.x - pr.x, u.y - pr.y) <= 10 + pr.radius) {
+          smashUrn(world, u);
+          if (pr.splashRadius > 0) {
+            detonateSplash(world, pr, null);
+            return false;
+          }
         }
       }
     } else {
